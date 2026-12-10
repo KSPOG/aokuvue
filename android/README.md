@@ -68,3 +68,7 @@ Settings includes an opt-in automatic update switch (off by default). Checks run
 ## 0.30.0 immersive player
 
 Fullscreen uses modern Android system-bar controls on API 30+ and legacy immersive flags on API 26–29. Fullscreen survives activity recreation; Back exits fullscreen before leaving playback. The player restores its fullscreen state after leaving picture-in-picture. Emulator coverage exercises fullscreen entry, recreation and Back exit. Physical-device PiP and system-bar behavior still require validation.
+
+## 0.31.0 Picture-in-Picture
+
+PiP entry uses the current video aspect ratio when valid, falls back to 16:9, supplies a visible source rectangle, and reports rejected entry. The runtime suite now tests real system PiP entry, hidden controls and retention of the paused player. PiP expansion and physical-device playback remain unvalidated.
