@@ -81,19 +81,25 @@ class AccountActivity : Activity() {
                     status.text = "Connected as " + viewer.name
                 }
             })
-            root.addView(button("Import AniList library") {
-                task("Importing anime and manga…", {
-                    val api = AniListAccount(token)
-                    val viewer = api.viewer()
-                    check(viewer.id == vault.userId()) { "Account changed" }
-                    api.collection(viewer.id, "ANIME") + api.collection(viewer.id, "MANGA")
-                }) { entries ->
-                    val library = Library(this)
-                    entries.forEach { entry ->
-                        val local = library.get(entry.media.id)?.progress ?: 0
-                        library.save(entry.media, maxOf(local, entry.progress))
+            root.addView(button("Refresh AniList library") {
+                busy = true
+                status.text = "Refreshing anime and manga…"
+                ProgressSync.refreshLibrary(this) { result ->
+                    if (!destroyed) {
+                        busy = false
+                        status.text = result.fold(
+                            { "Refreshed " + it + " titles. Higher local progress preserved." },
+                            { it.message ?: "AniList refresh failed." })
                     }
-                    status.text = "Imported " + entries.size + " titles. Higher local progress preserved."
+                }
+            })
+            root.addView(CheckBox(this).apply {
+                text = "Automatically refresh AniList library on app resume"
+                setTextColor(Color.WHITE)
+                isChecked = vault.autoImport()
+                setOnCheckedChangeListener { _, checked ->
+                    vault.setAutoImport(checked)
+                    if (checked) ProgressSync.retry(this@AccountActivity)
                 }
             })
             root.addView(CheckBox(this).apply {

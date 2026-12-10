@@ -17,11 +17,21 @@ class Library(context: Context) {
         }
     }
     fun get(id: Int) = entries().firstOrNull { it.media.id == id }
-    fun save(media: MediaTitle, progress: Int = 0) {
+    fun save(media: MediaTitle, progress: Int = 0) = synchronized(lock) {
         val maximum = if (media.count > 0) media.count else Int.MAX_VALUE
         write(entries().filterNot { it.media.id == media.id } + Entry(media, progress.coerceIn(0, maximum)))
     }
-    fun remove(id: Int) = write(entries().filterNot { it.media.id == id })
+    fun remove(id: Int) = synchronized(lock) { write(entries().filterNot { it.media.id == id }) }
+    fun mergeRemote(remote: List<AniListAccount.RemoteEntry>): Int = synchronized(lock) {
+        val merged = entries().associateBy { it.media.id }.toMutableMap()
+        remote.forEach { entry ->
+            val prior = merged[entry.media.id]
+            merged[entry.media.id] = Entry(entry.media, ProgressMerge.highest(prior?.progress ?: 0, entry.progress))
+        }
+        write(merged.values.toList())
+        remote.size
+    }
+    companion object { private val lock = Any() }
     private fun write(entries: List<Entry>) {
         val array = JSONArray()
         entries.forEach { array.put(JSONObject().put("media", it.media.json()).put("progress", it.progress)) }

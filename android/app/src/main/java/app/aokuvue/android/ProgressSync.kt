@@ -24,8 +24,34 @@ object ProgressSync {
         val app = context.applicationContext
         if (!scheduled.compareAndSet(false, true)) return
         worker.execute {
-            try { drain(app) } finally { scheduled.set(false) }
+            try { drain(app); pull(app, false) } finally { scheduled.set(false) }
         }
+    }
+    fun refreshLibrary(context: Context, callback: (Result<Int>) -> Unit) {
+        val app = context.applicationContext
+        worker.execute {
+            val result = runCatching { pull(app, true) ?: error("Connect AniList first.") }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { callback(result) }
+        }
+    }
+    private fun pull(app: Context, force: Boolean): Int? {
+        val vault = AccountToken(app)
+        val account = vault.userId()
+        if (account <= 0 || (!force && !vault.autoImport())) return null
+        if (!force && !ProgressMerge.due(System.currentTimeMillis(), vault.lastImport())) return null
+        val token = vault.read() ?: return null
+        val result = runCatching {
+            val api = AniListAccount(token)
+            check(api.viewer().id == account) { "Account changed" }
+            val remote = api.collection(account, "ANIME") + api.collection(account, "MANGA")
+            check(vault.userId() == account && vault.read() == token && (force || vault.autoImport())) { "Account or sync setting changed" }
+            val count = Library(app).mergeRemote(remote)
+            vault.markImport(System.currentTimeMillis())
+            count
+        }
+        if (force) return result.getOrThrow()
+        if (result.isFailure) notifyFailure(app, "AniList library refresh failed. Local progress retained.")
+        return result.getOrNull()
     }
     private fun drain(app: Context) {
         val vault = AccountToken(app)
