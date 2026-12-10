@@ -315,8 +315,8 @@ class PlayerActivity : Activity() {
             val position = p.currentPosition.coerceAtLeast(0L)
             val playing = p.playWhenReady
             if (url == null) externalSubtitles.remove(index) else externalSubtitles[index] = url
-            p.replaceMediaItem(index, buildItem(index, urls[index]))
-            p.seekTo(index, position)
+            // Recreate media sources: replacing an item with the same video URI can retain its existing source.
+            p.setMediaItems(urls.mapIndexed { itemIndex, video -> buildItem(itemIndex, video) }, index, position)
             if (url != null) {
                 settings.setSubtitles(media.id, true, null)
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
