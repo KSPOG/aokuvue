@@ -217,7 +217,7 @@ class PlayerActivity : Activity() {
     private fun chooseSpeed() {
         val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         AlertDialog.Builder(this).setTitle("Playback speed")
-            .setSingleChoiceItems(speeds.map { it.toString() + "×" }.toTypedArray(), speeds.indexOf(playbackSpeed)) { dialog, index ->
+            .setSingleChoiceItems(speeds.map { it.toString() + "×" }.toTypedArray(), speeds.indexOfFirst { it == playbackSpeed }) { dialog, index ->
                 playbackSpeed = speeds[index]
                 settings.setSpeed(media.id, playbackSpeed)
                 player?.setPlaybackSpeed(playbackSpeed)
