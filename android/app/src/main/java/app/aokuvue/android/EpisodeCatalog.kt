@@ -43,8 +43,10 @@ class EpisodeCatalog {
 
     companion object {
         fun validHttps(value: String): Boolean {
-            val uri = Uri.parse(value)
-            return uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null
+            return runCatching {
+                val uri = java.net.URI(value)
+                uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.userInfo == null
+            }.getOrDefault(false)
         }
         fun parse(body: String, media: MediaTitle): List<Episode> {
             val root = JSONObject(body)
@@ -70,8 +72,8 @@ class EpisodeCatalog {
         }
         fun ordered(variants: List<Variant>, language: String, height: Int, server: String): List<Variant> =
             variants.sortedWith(compareBy<Variant> { if (it.language == language) 0 else 1 }
-                .thenBy { if (server.isBlank() || it.server == server) 0 else 1 }
                 .thenBy { if (height == 0 || it.height == 0 || it.height <= height) 0 else 1 }
+                .thenBy { if (server.isBlank() || it.server == server) 0 else 1 }
                 .thenByDescending { it.height })
     }
 }
