@@ -294,8 +294,7 @@ class PlayerActivity : Activity() {
                                 fallbackUrls.keys.retainAll(0..index)
                             }
                             urls = urls.toMutableList().apply { set(index, url) }
-                            p.replaceMediaItem(index, buildItem(index, url))
-                            p.seekTo(index, position)
+                            p.setMediaItems(urls.mapIndexed { itemIndex, video -> buildItem(itemIndex, video) }, index, position)
                             settings.remember(media.id, number, url, position)
                             recoveryAttempts.remove(number)
                             p.prepare()
@@ -454,7 +453,7 @@ class PlayerActivity : Activity() {
                 if (current != index) return@runOnUiThread
                 result.onSuccess { resolved ->
                     val url = resolved.url
-                    provider.rememberStream(media.id, number, url)
+                    provider.rememberStream(media.id, number, url, resolved.metadata)
                     if (!next) {
                         metadata.remove(index)
                         externalSubtitles.remove(index)
