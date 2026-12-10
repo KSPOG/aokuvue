@@ -28,11 +28,11 @@ class Library(context: Context) {
         write(entries.filterNot { it.media.id == media.id } + Entry(media, previous?.progress ?: 0, status))
     }
     fun remove(id: Int) = synchronized(lock) { write(entries().filterNot { it.media.id == id }) }
-    fun mergeRemote(remote: List<AniListAccount.RemoteEntry>, pendingStatuses: Map<Int, ListStatus> = emptyMap()): Int = synchronized(lock) {
+    fun mergeRemote(remote: List<AniListAccount.RemoteEntry>, pendingStatuses: Map<Int, ListStatus> = emptyMap(), pendingProgress: Map<Int, Int> = emptyMap()): Int = synchronized(lock) {
         val merged = entries().associateBy { it.media.id }.toMutableMap()
         remote.forEach { entry ->
             val prior = merged[entry.media.id]
-            merged[entry.media.id] = Entry(entry.media, ProgressMerge.highest(prior?.progress ?: 0, entry.progress), pendingStatuses[entry.media.id] ?: ListStatus.parse(entry.status) ?: prior?.status)
+            merged[entry.media.id] = Entry(entry.media, ProgressMerge.reconcile(prior?.progress ?: 0, entry.progress, pendingProgress[entry.media.id]), pendingStatuses[entry.media.id] ?: ListStatus.parse(entry.status) ?: prior?.status)
         }
         write(merged.values.toList())
         remote.size
