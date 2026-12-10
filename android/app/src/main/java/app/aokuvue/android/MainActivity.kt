@@ -323,15 +323,7 @@ class MainActivity : Activity() {
             list.addView(button("Change list status") { chooseListStatus(media, entry) })
             if (media.count > 0) list.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = media.count; progress = entry.progress.coerceIn(0, media.count) })
             list.addView(label("Progress: ${entry.progress} $unit"))
-            list.addView(button("Update progress") {
-                val field = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(entry.progress.toString()) }
-                AlertDialog.Builder(this).setTitle("Completed $unit").setView(field)
-                    .setPositiveButton("Save") { _, _ ->
-                        val value = field.text.toString().toIntOrNull()
-                        if (value != null && value >= 0) { library.save(media, value); showDetail(media) }
-                        else Toast.makeText(this, "Enter a valid number.", Toast.LENGTH_SHORT).show()
-                    }.setNegativeButton("Cancel", null).show()
-            })
+            list.addView(button("Update progress") { chooseProgress(media, entry, unit) })
         }
         list.addView(label(if (media.type == "ANIME") "Watch options" else "Read options", 20f, violet))
         list.addView(button(if (media.type == "ANIME") "Open video source" else "Open chapter pages") { openMedia(media) })
