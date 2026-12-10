@@ -9,6 +9,7 @@
         android:usesCleartextTraffic="false">
         <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".AccountActivity" android:exported="false" />
+        <activity android:name=".AnikotoActivity" android:exported="false" />
         <activity android:name=".EpisodesActivity" android:exported="false" />
         <activity android:name=".SourcesActivity" android:exported="false" />
         <activity android:name=".MangaSourcesActivity" android:exported="false" />
