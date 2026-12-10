@@ -50,18 +50,18 @@ class AnikotoActivity : Activity() {
     private fun <T> load(message: String, work: () -> T, retry: () -> Unit, done: (T) -> Unit) {
         val token = ++generation
         list.removeAllViews()
-        status.text = message
+        status.text = "● Anikoto • " + message
         status.setTextColor(Color.rgb(255, 170, 55))
         worker.execute {
             val result = runCatching(work)
             runOnUiThread {
                 if (destroyed || generation != token) return@runOnUiThread
                 result.onSuccess {
-                    status.text = "Anikoto • Request succeeded"
+                    status.text = "● Anikoto • Catalog request succeeded"
                     status.setTextColor(Color.rgb(104, 220, 150))
                     done(it)
                 }.onFailure {
-                    status.text = it.message ?: "Provider unavailable"
+                    status.text = "● Anikoto • " + (it.message ?: "Provider unavailable")
                     status.setTextColor(Color.rgb(255, 105, 105))
                     list.addView(button("Retry", retry))
                     list.addView(button("Search again") { search(media.title) })
@@ -83,9 +83,14 @@ class AnikotoActivity : Activity() {
     private fun episodes(series: AnikotoSource.Series) {
         load("Loading episodes…", { source.episodes(series) }, { episodes(series) }) { items ->
             list.addView(button("Change series") { ProviderPlayback(this).clear(media.id); search(media.title) })
-            val filtered = items.filter { media.count <= 0 || it.number <= media.count }
+            val filtered = ProviderSelection.episodes(items, media.count)
+            list.addView(label(series.title + " • " + filtered.size + " episodes"))
+            val progress = Library(this).get(media.id)?.progress ?: 0
+            filtered.firstOrNull { it.number > progress }?.let { next ->
+                list.addView(button("Continue • Episode " + next.number) { servers(series, next) })
+            }
             if (filtered.isEmpty()) list.addView(label("No matching numbered episodes."))
-            filtered.forEach { episode -> list.addView(button("Episode " + episode.number) { servers(series, episode) }) }
+            filtered.forEach { episode -> list.addView(button("Episode " + episode.number + if (episode.number <= progress) " • Watched" else "") { servers(series, episode) }) }
         }
     }
     private fun servers(series: AnikotoSource.Series, episode: AnikotoSource.Episode) {
@@ -93,8 +98,17 @@ class AnikotoActivity : Activity() {
             list.addView(button("Back to episodes") { episodes(series) })
             if (items.isEmpty()) list.addView(label("No servers listed."))
             val preferred = if (MediaPreferences(this).language(media.id) == "en") "dub" else "sub"
-            items.sortedByDescending { it.language.equals(preferred, true) }.forEach { server ->
-                list.addView(button(server.name + " • " + server.language) { resolve(series, episode, server) })
+            val saved = ProviderPlayback(this).match(media.id)
+            val preferredServer = saved?.server.orEmpty()
+            val sorted = ProviderSelection.servers(items, preferred, preferredServer)
+            list.addView(label("Episode " + episode.number + " • " + sorted.size + " servers"))
+            list.addView(label("Preferred audio: " + ProviderSelection.audioLabel(preferred)))
+            sorted.groupBy { ProviderSelection.audioLabel(it.language) }.forEach { (audio, group) ->
+                list.addView(label(audio))
+                group.forEach { server ->
+                    val remembered = server.name.equals(preferredServer, true) && server.language.equals(saved?.language, true)
+                    list.addView(button(server.name + if (remembered) " • Last used" else "") { resolve(series, episode, server) })
+                }
             }
         }
     }
@@ -102,6 +116,7 @@ class AnikotoActivity : Activity() {
         load("Resolving selected server…", { source.resolve(series, server) }, { resolve(series, episode, server) }) { url ->
             list.addView(button("Back to servers") { servers(series, episode) })
             if (ProviderPlayback.isDirect(url)) {
+                status.text = "● Anikoto • Direct media URL resolved (playback not yet tested)"
                 list.addView(button("Play native stream") {
                     ProviderPlayback(this).apply {
                         remember(media.id, series, server.name, server.language)
@@ -112,6 +127,8 @@ class AnikotoActivity : Activity() {
                         .putStringArrayListExtra("urls", arrayListOf(url)))
                 })
             } else {
+                status.text = "● Anikoto • Provider player page available"
+                status.setTextColor(Color.rgb(255, 170, 55))
                 list.addView(label("This server returned a player page, not a direct media stream. Native playback is unavailable for this response."))
                 list.addView(button("Open provider player") {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

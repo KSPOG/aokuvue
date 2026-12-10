@@ -37,7 +37,7 @@ class ProviderPlayback(context: Context) {
             ?: error("Episode not available")
         val servers = source.servers(match.series, episode)
         val candidates = servers.filter { match.language.isBlank() || it.language.equals(match.language, true) }
-            .sortedByDescending { it.name == match.server }
+            .let { ProviderSelection.servers(it, match.language, match.server) }
         var failed = 0
         var unsupported = 0
         var unchanged = 0
