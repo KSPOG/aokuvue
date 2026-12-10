@@ -40,6 +40,12 @@ PY
 }
 sleep 3
 assert_label AOKUVUE
+assert_label "● AniList"
+assert_label "● Anikoto"
+assert_label "● MangaDex"
+tap_label "● Anikoto"
+assert_label "Refresh sources"
+adb shell input keyevent 4
 tap_label Library
 assert_label "Your library"
 tap_label Settings
