@@ -64,6 +64,15 @@ class AniListAccount(private val token: String) {
         }
         throw IllegalStateException("Collection exceeds import limit.")
     }
+    fun pushStatus(mediaId: Int, status: ListStatus) {
+        require(mediaId > 0)
+        val data = execute("""
+            mutation Status(@media: Int!, @status: MediaListStatus!) {
+                SaveMediaListEntry(mediaId: @media, status: @status) { id status }
+            }
+        """.trimIndent(), JSONObject().put("media", mediaId).put("status", status.name))
+        check(data.getJSONObject("SaveMediaListEntry").optString("status") == status.name) { "AniList did not confirm status" }
+    }
     fun pushProgress(userId: Int, media: MediaTitle, progress: Int) {
         pushProgress(userId, media.id, progress)
     }

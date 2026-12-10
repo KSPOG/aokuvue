@@ -319,6 +319,8 @@ class MainActivity : Activity() {
             showDetail(media)
         })
         if (entry != null) {
+            list.addView(label("List status: " + (entry.status?.label ?: "Not set"), color = muted))
+            list.addView(button("Change list status") { chooseListStatus(media, entry) })
             if (media.count > 0) list.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = media.count; progress = entry.progress.coerceIn(0, media.count) })
             list.addView(label("Progress: ${entry.progress} $unit"))
             list.addView(button("Update progress") {
@@ -347,6 +349,26 @@ class MainActivity : Activity() {
             startActivity(android.content.Intent(this, SourcesActivity::class.java).putExtra("media", media.json().toString()))
         })
         list.addView(label("Direct HTTPS links play natively. Catalog provider pages open externally.", color = muted))
+    }
+
+    private fun chooseListStatus(media: MediaTitle, entry: Library.Entry) {
+        val statuses = ListStatus.values()
+        val account = AccountToken(this)
+        val connected = account.userId() > 0 && account.read() != null
+        var selected = statuses.indexOf(entry.status).coerceAtLeast(0)
+        val dialog = AlertDialog.Builder(this).setTitle("List status")
+            .setSingleChoiceItems(statuses.map { it.label }.toTypedArray(), selected) { _, index -> selected = index }
+            .setPositiveButton(if (connected) "Save locally" else "Save") { _, _ ->
+                ProgressSync.changeStatus(this, media, statuses[selected], false)
+                showDetail(media)
+            }
+            .setNegativeButton("Cancel", null)
+        if (connected) dialog.setNeutralButton("Save & sync") { _, _ ->
+            runCatching { ProgressSync.changeStatus(this, media, statuses[selected], true) }
+                .onSuccess { showDetail(media) }
+                .onFailure { Toast.makeText(this, "Could not queue status change.", Toast.LENGTH_LONG).show() }
+        }
+        dialog.show()
     }
 
     private fun resumeAnime(entry: History.Entry) {
@@ -483,7 +505,7 @@ class MainActivity : Activity() {
                 addView(column().apply {
                     setPadding(dp(8), 0, 0, 0)
                     addView(label(entry.media.title, 16f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-                    addView(label(entry.media.type + " • " + entry.progress + "/" + (if (entry.media.count > 0) entry.media.count.toString() else "?"), 12f, muted))
+                    addView(label(entry.media.type + " • " + (entry.status?.label?.plus(" • ") ?: "") + entry.progress + "/" + (if (entry.media.count > 0) entry.media.count.toString() else "?"), 12f, muted))
                     if (entry.media.count > 0) addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { max = entry.media.count; progress = entry.progress.coerceIn(0, max) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 setOnClickListener { showDetail(entry.media) }
