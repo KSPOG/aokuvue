@@ -21,8 +21,9 @@ android {
         applicationId = "app.aokuvue.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.19.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 20
+        versionName = "0.20.0"
     }
 
     signingConfigs {
@@ -52,6 +53,8 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     implementation("androidx.media3:media3-exoplayer:1.6.1")

@@ -24,6 +24,11 @@ class MediaPreferences(context: Context) {
         prefs.edit().putString("uri_${id}_$episode", uri).putLong("position_${id}_$episode", position.coerceAtLeast(0))
             .putInt("last_episode_$id", episode).apply()
     }
+    fun autoSkipIntro(id: Int) = prefs.getBoolean("skip_intro_" + id, false)
+    fun autoSkipOutro(id: Int) = prefs.getBoolean("skip_outro_" + id, false)
+    fun setAutoSkip(id: Int, intro: Boolean, outro: Boolean) {
+        prefs.edit().putBoolean("skip_intro_" + id, intro).putBoolean("skip_outro_" + id, outro).apply()
+    }
     fun speed(id: Int): Float = prefs.getFloat("speed_" + id, 1f).coerceIn(0.5f, 2f)
     fun setSpeed(id: Int, speed: Float) { prefs.edit().putFloat("speed_" + id, speed.coerceIn(0.5f, 2f)).apply() }
     fun subtitles(id: Int): Boolean = prefs.getBoolean("subtitles_" + id, true)

@@ -28,9 +28,18 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Build debug APK
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+      - name: Generate original video test fixture
+        run: |
+          mkdir -p android/app/src/androidTest/assets
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x240:rate=24 -t 3 -c:v libx264 -pix_fmt yuv420p -movflags +faststart android/app/src/androidTest/assets/runtime-fixture.mp4
+      - name: Build debug APK and instrumentation tests
         working-directory: android
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
       - name: Launch app and verify navigation
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -39,7 +48,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: bash android/scripts/runtime-smoke.sh
+          script: bash android/scripts/runtime-smoke.sh && bash android/scripts/playback-runtime.sh
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
