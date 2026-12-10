@@ -1,4 +1,4 @@
-# Aokuvue Android 0.4.0 source preview
+# Aokuvue Android 0.5.0 native manga preview
 
 Native Android app, separate from the JavaFX Windows application.
 
@@ -23,3 +23,6 @@ Device validation: test a permitted MP4/HLS/DASH source, playlist transition wit
 
 ## Source discovery
 Title details now offer Find providers and episodes. AniList-linked HTTPS provider and episode pages are listed with catalog connectivity status and retry. Links open in the registered external app or browser; catalog reachability is not a provider health check. Native playback remains available for authorized direct media URLs. MangaDex chapter retrieval and automatic native provider resolution remain pending.
+
+## MangaDex native reader
+Select a manga, choose Browse MangaDex chapters, confirm the matching edition, and select an English chapter. The app resolves hosted page URLs through MangaDex At-Home and opens the native reader. External-only chapters are excluded. Reader positions are keyed by chapter UUID; fractional and unnumbered chapters do not update integer AniList-style chapter counts. Access depends on provider availability and chapter permissions. Automatic anime stream resolution is still outstanding.
