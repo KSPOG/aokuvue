@@ -38,7 +38,7 @@ object ProgressSync {
         val vault = AccountToken(app)
         val account = vault.userId()
         if (account <= 0 || (!force && !vault.autoImport())) return null
-        if (!force && System.currentTimeMillis() - vault.lastImport() in 0 until 900_000L) return null
+        if (!force && !ProgressMerge.due(System.currentTimeMillis(), vault.lastImport())) return null
         val token = vault.read() ?: return null
         val result = runCatching {
             val api = AniListAccount(token)
