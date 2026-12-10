@@ -33,6 +33,63 @@ class PlayerActivityRuntimeTest {
         return null
     }
 
+    @Test fun pictureInPictureEntersAndRetainsPlayer() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        assertTrue("CI emulator must support PiP",
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE))
+        val directory = File(context.cacheDir, "player-runtime/pip").apply { mkdirs() }
+        val video = File(directory, "fixture.mp4")
+        instrumentation.context.assets.open("runtime-fixture.mp4").use { input ->
+            video.outputStream().use { input.copyTo(it) }
+        }
+        val id = Int.MAX_VALUE - 281
+        val media = MediaTitle(id, "PiP fixture", "ANIME", "", "", "", "", 1, 0)
+        val prefs = MediaPreferences(context)
+        prefs.set(id, false, "ja", 0)
+        prefs.remember(id, 1, Uri.fromFile(video).toString(), 0L)
+        val intent = Intent(context, PlayerActivity::class.java)
+            .putExtra("media", media.json().toString()).putExtra("episode", 1)
+            .putStringArrayListExtra("urls", arrayListOf(Uri.fromFile(video).toString()))
+        try {
+            ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+                lateinit var activity: PlayerActivity
+                lateinit var original: Player
+                scenario.onActivity { activity = it }
+                fun await(message: String, condition: () -> Boolean) {
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 20000
+                    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                        var passed = false
+                        instrumentation.runOnMainSync { passed = condition() }
+                        if (passed) return
+                        Thread.sleep(100)
+                    }
+                    fail(message)
+                }
+                await("Initial PiP video not ready") {
+                    findPlayer(activity.window.decorView)?.player?.playbackState == Player.STATE_READY
+                }
+                instrumentation.runOnMainSync {
+                    original = checkNotNull(findPlayer(activity.window.decorView)?.player)
+                    assertTrue(checkNotNull(findButton(activity.window.decorView, "PiP")).performClick())
+                }
+                await("System did not enter PiP or hide player controls") {
+                    val view = findPlayer(activity.window.decorView)
+                    activity.isInPictureInPictureMode && view?.player === original && !view.useController
+                }
+                instrumentation.runOnMainSync {
+                    assertFalse(original.playWhenReady)
+                    assertEquals(Player.STATE_READY, original.playbackState)
+                    assertFalse(checkNotNull(findButton(activity.window.decorView, "PiP")).isShown)
+                    activity.finish()
+                }
+            }
+        } finally {
+            Library(context).remove(id)
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun fullscreenSurvivesRecreationAndBackExits() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
