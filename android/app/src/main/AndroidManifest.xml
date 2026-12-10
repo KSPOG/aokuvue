@@ -7,7 +7,7 @@
         android:icon="@drawable/ic_aokuvue"
         android:theme="@style/Theme.Aokuvue"
         android:usesCleartextTraffic="false">
-        <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity android:name=".PlayerActivity" android:exported="false" android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
         <activity android:name=".AccountActivity" android:exported="false" />
         <activity android:name=".AnikotoActivity" android:exported="false" />
         <activity android:name=".EpisodesActivity" android:exported="false" />

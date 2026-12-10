@@ -26,6 +26,8 @@ class PlayerActivity : Activity() {
     private var episode = 1
     private var urls = emptyList<String>()
     private var current = 0
+    private lateinit var toolbar: HorizontalScrollView
+    private val externalSubtitles = mutableMapOf<Int, String>()
     private var fullscreen = false
     private var playbackSpeed = 1f
     private var resumeOnStart = true
@@ -70,7 +72,7 @@ class PlayerActivity : Activity() {
         resumePosition = savedInstanceState?.getLong("position")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-        root.addView(HorizontalScrollView(this).apply {
+        toolbar = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(LinearLayout(this@PlayerActivity).apply {
             addView(Button(this@PlayerActivity).apply { text = "Back"; setOnClickListener { finish() } })
@@ -80,13 +82,19 @@ class PlayerActivity : Activity() {
             addView(Button(this@PlayerActivity).apply { text = "Subtitles"; setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) } })
             addView(Button(this@PlayerActivity).apply { text = "Quality"; setOnClickListener { chooseQuality() } })
             addView(Button(this@PlayerActivity).apply { text = "Speed"; setOnClickListener { chooseSpeed() } })
+            addView(Button(this@PlayerActivity).apply { text = "Add subtitle"; setOnClickListener { addSubtitle() } })
+            if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) addView(Button(this@PlayerActivity).apply { text = "PiP"; setOnClickListener { enterMiniPlayer() } })
             })
-        })
+        }
+        root.addView(toolbar)
         status = TextView(this).apply { setTextColor(Color.WHITE) }
         root.addView(status)
         playerView = PlayerView(this).apply { useController = true }
         root.addView(playerView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        savedInstanceState?.getBundle("externalSubtitles")?.let { bundle ->
+            bundle.keySet().forEach { key -> key.toIntOrNull()?.let { index -> bundle.getString(key)?.let { url -> if (SubtitleSource.mime(url) != null) externalSubtitles[index] = url } } }
+        }
         updateStatus()
     }
 
@@ -110,12 +118,7 @@ class PlayerActivity : Activity() {
             .setPreferredAudioLanguage(settings.language(media.id))
         if (height > 0) params.setMaxVideoSize(Int.MAX_VALUE, height)
         p.trackSelectionParameters = params.build()
-        val items = urls.map { url ->
-            MediaItem.Builder().setUri(url).apply {
-                if (Uri.parse(url).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
-                if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
-            }.build()
-        }
+        val items = urls.mapIndexed { index, url -> buildItem(index, url) }
         p.setMediaItems(items, current, resumePosition ?: settings.position(media.id, episode + current, urls[current]))
         resumePosition = null
         p.setPlaybackSpeed(playbackSpeed)
@@ -143,10 +146,7 @@ class PlayerActivity : Activity() {
                     val alternate = alternates.removeFirst()
                     val resume = p.currentPosition.coerceAtLeast(0L)
                     urls = urls.toMutableList().apply { set(current, alternate) }
-                    val item = MediaItem.Builder().setUri(alternate).apply {
-                        if (Uri.parse(alternate).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
-                        if (Uri.parse(alternate).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
-                    }.build()
+                    val item = buildItem(current, alternate)
                     p.replaceMediaItem(current, item)
                     p.seekTo(current, resume)
                     p.prepare()
@@ -161,6 +161,65 @@ class PlayerActivity : Activity() {
         p.prepare()
         p.playWhenReady = resumeOnStart
         checkpoint.postDelayed(saveTask, 15000)
+    }
+
+    private fun buildItem(index: Int, url: String): MediaItem = MediaItem.Builder().setUri(url).apply {
+        if (Uri.parse(url).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
+        if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
+        externalSubtitles[index]?.let { subtitle ->
+            SubtitleSource.mime(subtitle)?.let { mime ->
+                setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle))
+                    .setMimeType(mime).setLabel("External subtitle").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
+            }
+        }
+    }.build()
+
+    private fun addSubtitle() {
+        val p = player ?: return
+        val index = current
+        val field = EditText(this).apply {
+            setSingleLine()
+            hint = "HTTPS .vtt, .srt or .ttml URL"
+            setText(externalSubtitles[index].orEmpty())
+        }
+        fun applySubtitle(url: String?) {
+            if (player !== p || current != index) return
+            val position = p.currentPosition.coerceAtLeast(0L)
+            val playing = p.playWhenReady
+            if (url == null) externalSubtitles.remove(index) else externalSubtitles[index] = url
+            p.replaceMediaItem(index, buildItem(index, urls[index]))
+            p.seekTo(index, position)
+            if (url != null) {
+                settings.setSubtitles(media.id, true, null)
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+            }
+            p.prepare()
+            p.playWhenReady = playing
+        }
+        AlertDialog.Builder(this).setTitle("External subtitle for this episode").setView(field)
+            .setPositiveButton("Attach") { _, _ ->
+                val url = field.text.toString().trim()
+                if (SubtitleSource.mime(url) == null) Toast.makeText(this, "Use a valid HTTPS subtitle URL.", Toast.LENGTH_LONG).show()
+                else applySubtitle(url)
+            }.setNeutralButton("Remove") { _, _ -> applySubtitle(null) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun enterMiniPlayer() {
+        if (player == null || !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        runCatching { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(android.util.Rational(16, 9)).build()) }
+            .onFailure { Toast.makeText(this, "Picture-in-Picture unavailable", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun onPictureInPictureModeChanged(inPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inPictureInPictureMode, newConfig)
+        if (!::toolbar.isInitialized) return
+        toolbar.visibility = if (inPictureInPictureMode) android.view.View.GONE else android.view.View.VISIBLE
+        status.visibility = toolbar.visibility
+        playerView.useController = !inPictureInPictureMode
+        if (inPictureInPictureMode) playerView.hideController()
     }
 
     private fun chooseTrack(type: Int) {
@@ -244,10 +303,7 @@ class PlayerActivity : Activity() {
                 if (current != index) return@runOnUiThread
                 result.onSuccess { url ->
                     provider.rememberStream(media.id, number, url)
-                    val item = MediaItem.Builder().setUri(url).apply {
-                        if (Uri.parse(url).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
-                        if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
-                    }.build()
+                    val item = buildItem(if (next) urls.size else index, url)
                     if (next) {
                         urls = urls + url
                         p.addMediaItem(item)
@@ -289,6 +345,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBundle("externalSubtitles", Bundle().apply { externalSubtitles.forEach { (index, url) -> putString(index.toString(), url) } })
         outState.putFloat("speed", playbackSpeed)
         outState.putBoolean("playing", player?.playWhenReady ?: resumeOnStart)
         outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
