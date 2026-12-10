@@ -44,3 +44,6 @@ Open Settings > Connect AniList account. Authorize in the system browser using t
 
 ## 0.9.0 progress reliability
 Opt-in completion progress is persisted in an account-scoped outbox before upload. Pending updates retry on app resume, enabling sync, or manual retry. Acknowledgements preserve newer queued progress. Disconnect clears that account's pending updates. Global playback defaults apply unless a series overrides them; use the series reset option to inherit defaults. No background scheduling while the app is closed, full two-way reconciliation, or bundled anime provider is included.
+
+## 0.12.0 bundled provider browser
+Anime details include Browse Anikoto episodes. Search by title, confirm the exact series/season, choose an episode and server. Direct HTTPS MP4/HLS/DASH links can open in the native player. Provider player pages are opened externally; encrypted player responses and automatic expired stream recovery are not implemented. Catalog and server parsers have offline regression fixtures. Live availability and rights to stream content must be verified separately.
