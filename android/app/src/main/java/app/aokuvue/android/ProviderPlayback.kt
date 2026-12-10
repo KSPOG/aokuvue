@@ -18,20 +18,25 @@ class ProviderPlayback(context: Context) {
         prefs.edit().putString("url_" + id, series.url).putString("title_" + id, series.title)
             .putString("server_" + id, server).putString("language_" + id, language).apply()
     }
-    fun rememberStream(id: Int, number: Int, url: String) {
+    fun rememberStream(id: Int, number: Int, url: String, metadata: PlaybackMetadata = PlaybackMetadata()) {
         val series = match(id)?.series?.url ?: return
         prefs.edit().putString("stream_" + id + "_" + number, url)
-            .putString("stream_series_" + id + "_" + number, series).apply()
+            .putString("stream_series_" + id + "_" + number, series)
+            .putString("stream_metadata_" + id + "_" + number, metadata.json().toString()).apply()
     }
     fun ownsStream(id: Int, number: Int, url: String): Boolean {
         val series = match(id)?.series?.url ?: return false
         return prefs.getString("stream_" + id + "_" + number, null) == url &&
             prefs.getString("stream_series_" + id + "_" + number, null) == series
     }
+    fun streamMetadata(id: Int, number: Int, url: String): PlaybackMetadata {
+        if (!ownsStream(id, number, url)) return PlaybackMetadata()
+        return runCatching { PlaybackMetadata.parse(org.json.JSONObject(prefs.getString("stream_metadata_" + id + "_" + number, "{}").orEmpty())) }.getOrDefault(PlaybackMetadata())
+    }
     fun clear(id: Int) {
         prefs.edit().remove("url_" + id).remove("title_" + id).remove("server_" + id).remove("language_" + id).apply()
     }
-    fun resolve(match: Match, number: Int, excluded: Set<String> = emptySet()): String {
+    fun resolve(match: Match, number: Int, excluded: Set<String> = emptySet()): AnikotoSource.Resolved {
         val source = AnikotoSource()
         val episode = source.episodes(match.series).firstOrNull { it.number == number }
             ?: error("Episode not available")
@@ -43,11 +48,11 @@ class ProviderPlayback(context: Context) {
         var unchanged = 0
         if (candidates.isEmpty()) error("No servers for the selected language")
         for (server in candidates.take(5)) {
-            val url = runCatching { source.resolve(match.series, server) }.getOrNull()
-            if (url == null) { failed++; continue }
-            if (!isDirect(url)) { unsupported++; continue }
-            if (url in excluded) { unchanged++; continue }
-            return url
+            val resolved = runCatching { source.resolve(match.series, server) }.getOrNull()
+            if (resolved == null) { failed++; continue }
+            if (!isDirect(resolved.url)) { unsupported++; continue }
+            if (resolved.url in excluded) { unchanged++; continue }
+            return resolved
         }
         error("No supported direct stream: " + failed + " request failures, " + unsupported + " unsupported responses, " + unchanged + " unchanged URLs")
     }

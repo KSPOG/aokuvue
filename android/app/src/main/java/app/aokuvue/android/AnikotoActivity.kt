@@ -113,17 +113,19 @@ class AnikotoActivity : Activity() {
         }
     }
     private fun resolve(series: AnikotoSource.Series, episode: AnikotoSource.Episode, server: AnikotoSource.Server) {
-        load("Resolving selected server…", { source.resolve(series, server) }, { resolve(series, episode, server) }) { url ->
+        load("Resolving selected server…", { source.resolve(series, server) }, { resolve(series, episode, server) }) { resolved ->
+            val url = resolved.url
             list.addView(button("Back to servers") { servers(series, episode) })
             if (ProviderPlayback.isDirect(url)) {
                 status.text = "● Anikoto • Direct media URL resolved (playback not yet tested)"
                 list.addView(button("Play native stream") {
                     ProviderPlayback(this).apply {
                         remember(media.id, series, server.name, server.language)
-                        rememberStream(media.id, episode.number, url)
+                        rememberStream(media.id, episode.number, url, resolved.metadata)
                     }
                     startActivity(Intent(this, PlayerActivity::class.java).putExtra("media", media.json().toString())
                         .putExtra("episode", episode.number).putExtra("anikoto", true).putExtra("resumeNow", true)
+                        .putExtra("playbackMetadata", org.json.JSONArray().put(resolved.metadata.json()).toString())
                         .putStringArrayListExtra("urls", arrayListOf(url)))
                 })
             } else {
