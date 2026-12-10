@@ -122,6 +122,11 @@ class AccountActivity : Activity() {
                 ProgressSync.retry(this)
                 status.text = "Retry requested for explicitly queued status changes."
             })
+            root.addView(label("Pending remote deletions: " + SyncQueue(this).deletions(vault.userId()).size))
+            root.addView(button("Retry remote deletions") {
+                ProgressSync.retry(this)
+                status.text = "Retry requested for explicitly confirmed deletions."
+            })
             root.addView(button("Disconnect account") {
                 SyncQueue(this).clear(vault.userId())
                 vault.clear()
