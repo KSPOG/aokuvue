@@ -118,7 +118,12 @@ class EpisodesActivity : Activity() {
                 startActivity(Intent(this, PlayerActivity::class.java)
                     .putExtra("media", media.json().toString()).putExtra("episode", episode.number)
                     .putStringArrayListExtra("urls", ArrayList(links))
-                    .putStringArrayListExtra("fallbackUrls", ArrayList(variants.filter { it.language == first.language && it.url != first.url }.map { it.url })))
+                    .putExtra("fallbackPlan", org.json.JSONArray().apply {
+                        sequence.forEachIndexed { index, item ->
+                            put(org.json.JSONArray(EpisodeCatalog.ordered(item.variants.filter { it.language == first.language },
+                                first.language, settings.height(media.id), first.server).filter { it.url != links[index] }.map { it.url }))
+                        }
+                    }.toString()))
             }.setNegativeButton("Cancel", null).show()
     }
 

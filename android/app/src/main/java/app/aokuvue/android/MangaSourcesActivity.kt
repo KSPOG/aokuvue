@@ -35,7 +35,10 @@ class MangaSourcesActivity : Activity() {
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        search(media.title)
+        val resumeId = intent.getStringExtra("resumeChapterId").orEmpty()
+        if (resumeId.isNotBlank()) {
+            open(MangaDex.Chapter(resumeId, intent.getStringExtra("resumeChapterLabel").orEmpty(), "", 0))
+        } else search(media.title)
     }
     private fun label(value: String, size: Float = 16f) = TextView(this).apply {
         text = value
@@ -109,7 +112,9 @@ class MangaSourcesActivity : Activity() {
     }
     private fun open(chapter: MangaDex.Chapter) {
         request("Resolving chapter pages…", { api.pages(chapter) }, { pages ->
-            renderChapters()
+            if (selected == null) {
+                content.addView(button("Browse chapters") { search(media.title) })
+            } else renderChapters()
             val numeric = chapter.number.toIntOrNull()?.takeIf { it > 0 } ?: 0
             startActivity(Intent(this, ReaderActivity::class.java)
                 .putExtra("media", media.json().toString())

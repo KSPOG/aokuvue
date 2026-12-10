@@ -355,12 +355,32 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        detail?.let { showDetail(it) }
+        if (detail != null) detail?.let { showDetail(it) }
+        else if (screen == "LIBRARY") renderLibrary()
     }
 
     private fun renderLibrary() {
         val list = contentScroll()
         list.addView(label("Your library", 22f))
+        val history = History(this)
+        listOf("ANIME" to "Continue Watching", "MANGA" to "Continue Reading").forEach { (type, heading) ->
+            list.addView(label(heading, 20f, violet))
+            val recent = history.recent(type)
+            if (recent.isEmpty()) list.addView(label("No unfinished activity.", color = muted))
+            recent.take(12).forEach { entry ->
+                val progress = if (type == "ANIME") "Episode " + entry.number + " • " + (entry.position / 60000) + " min"
+                    else "Chapter " + entry.label + " • Page " + (entry.position + 1)
+                list.addView(button(entry.media.title + " • " + progress) {
+                    if (type == "ANIME") openMedia(entry.media)
+                    else if (entry.chapterId.isNotBlank()) startActivity(android.content.Intent(this, MangaSourcesActivity::class.java)
+                        .putExtra("media", entry.media.json().toString()).putExtra("resumeChapterId", entry.chapterId)
+                        .putExtra("resumeChapterLabel", entry.label))
+                    else showDetail(entry.media)
+                })
+            }
+        }
+        list.addView(button("Activity history") { showHistory() })
+        list.addView(label("Saved titles", 20f, violet))
         val entries = library.entries()
         if (entries.isEmpty()) list.addView(label("Add titles from Anime or Manga to get started.", color = muted))
         entries.forEach { entry ->
@@ -368,10 +388,32 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showHistory() {
+        generation++
+        detail = null
+        body.removeAllViews()
+        val list = contentScroll()
+        val history = History(this)
+        list.addView(button("Back to library") { showScreen("LIBRARY", "") })
+        list.addView(label("Activity history", 22f))
+        val entries = history.entries()
+        if (entries.isEmpty()) list.addView(label("No activity recorded.", color = muted))
+        entries.forEach { entry ->
+            val kind = if (entry.media.type == "ANIME") "Episode " + entry.number else "Chapter " + entry.label
+            list.addView(button(entry.media.title + " • " + kind + if (entry.completed) " • Completed" else " • In progress") { showDetail(entry.media) })
+        }
+        list.addView(button("Clear activity history") {
+            AlertDialog.Builder(this).setTitle("Clear activity history?")
+                .setMessage("Saved library titles and playback preferences will not be removed.")
+                .setPositiveButton("Clear") { _, _ -> history.clear(); showHistory() }
+                .setNegativeButton("Cancel", null).show()
+        })
+    }
+
     private fun renderSettings() {
         val list = contentScroll()
         list.addView(label("Settings", 22f))
-        list.addView(label("Aokuvue Android • Media preview", color = violet))
+        list.addView(label("Aokuvue Android • Activity preview", color = violet))
         list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available; native provider resolution and account sync are pending.", color = muted))
     }
 

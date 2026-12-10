@@ -1,4 +1,4 @@
-# Aokuvue Android 0.6.0 episode preview
+# Aokuvue Android 0.7.0 activity preview
 
 Native Android app, separate from the JavaFX Windows application.
 
@@ -35,3 +35,6 @@ Select Browse native episodes in anime details and enter an authorized HTTPS JSO
 ```
 
 Language codes ja/en and maximum height preferences influence variant ordering. The user confirms the first variant. Autoplay builds a contiguous same-language playlist up to 100 episodes. The initial episode may retry alternate same-language URLs after an error. There is no bundled working anime catalog endpoint yet; official provider websites and direct-link playback remain available. No DRM or authentication bypass is implemented. Device validation must include wrong-ID rejection, missing episodes, variant ordering, initial server fallback and resume.
+
+## Activity and fallback
+The library now displays unfinished watch/reading activity and a chronological history (up to 300 records). Playback checkpoints are recorded every 15 seconds while ready and on stop; successfully loaded manga pages are recorded immediately. MangaDex resume resolves fresh URLs from the saved chapter ID. Anime resume uses the existing direct-link dialog with saved episode/URL. Manual manga entries reopen title details. Clearing activity does not erase saved titles or resume preferences. Alternate same-language server fallback now applies to every episode in a catalog playlist. A working bundled anime catalog, AniList authentication, real-device tests and production signing are still outstanding.

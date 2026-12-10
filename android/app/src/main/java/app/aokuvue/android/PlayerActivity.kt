@@ -24,7 +24,20 @@ class PlayerActivity : Activity() {
     private var urls = emptyList<String>()
     private var current = 0
     private var fullscreen = false
-    private val fallbackUrls = ArrayDeque<String>()
+    private val checkpoint = android.os.Handler(android.os.Looper.getMainLooper())
+    private val saveTask = object : Runnable {
+        override fun run() {
+            player?.let { savePosition(it) }
+            if (player != null) checkpoint.postDelayed(this, 15000)
+        }
+    }
+    private fun savePosition(p: Player) {
+        if (p.playbackState != Player.STATE_READY || p.currentPosition <= 0L) return
+        val number = episode + current
+        settings.remember(media.id, number, urls[current], p.currentPosition)
+        History(this).record(media, number, number.toString(), "", p.currentPosition, p.duration, false)
+    }
+    private val fallbackUrls = mutableMapOf<Int, ArrayDeque<String>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,7 +46,12 @@ class PlayerActivity : Activity() {
         episode = intent.getIntExtra("episode", 1).coerceAtLeast(1)
         urls = intent.getStringArrayListExtra("urls")?.filter { valid(it) }.orEmpty()
         if (urls.isEmpty()) return finish()
-        fallbackUrls.addAll(intent.getStringArrayListExtra("fallbackUrls")?.filter { valid(it) }.orEmpty())
+        val plan = runCatching { org.json.JSONArray(intent.getStringExtra("fallbackPlan") ?: "[]") }.getOrElse { org.json.JSONArray() }
+        for (i in 0 until minOf(plan.length(), urls.size)) {
+            val row = plan.optJSONArray(i) ?: continue
+            fallbackUrls[i] = ArrayDeque((0 until row.length()).map { row.optString(it) }.filter { valid(it) }.distinct().filter { it != urls[i] })
+        }
+        if (!fallbackUrls.containsKey(0)) fallbackUrls[0] = ArrayDeque(intent.getStringArrayListExtra("fallbackUrls")?.filter { valid(it) }.orEmpty())
         current = savedInstanceState?.getInt("current")?.coerceIn(0, urls.lastIndex) ?: 0
         settings = MediaPreferences(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -92,16 +110,17 @@ class PlayerActivity : Activity() {
                 if (state == Player.STATE_ENDED) completed(current)
             }
             override fun onPlayerError(error: PlaybackException) {
-                if (current == 0 && fallbackUrls.isNotEmpty()) {
-                    val alternate = fallbackUrls.removeFirst()
+                val alternates = fallbackUrls[current]
+                if (alternates != null && alternates.isNotEmpty()) {
+                    val alternate = alternates.removeFirst()
                     val resume = p.currentPosition.coerceAtLeast(0L)
-                    urls = urls.toMutableList().apply { set(0, alternate) }
+                    urls = urls.toMutableList().apply { set(current, alternate) }
                     val item = MediaItem.Builder().setUri(alternate).apply {
                         if (Uri.parse(alternate).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
                         if (Uri.parse(alternate).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
                     }.build()
-                    p.replaceMediaItem(0, item)
-                    p.seekTo(0, resume)
+                    p.replaceMediaItem(current, item)
+                    p.seekTo(current, resume)
                     p.prepare()
                     status.text = "Trying alternate server…"
                 } else {
@@ -111,11 +130,13 @@ class PlayerActivity : Activity() {
         })
         p.prepare()
         p.playWhenReady = settings.autoplay(media.id)
+        checkpoint.postDelayed(saveTask, 15000)
     }
 
     private fun completed(index: Int) {
         val number = episode + index
         settings.remember(media.id, number, urls[index], 0L)
+        History(this).record(media, number, number.toString(), "", 0L, 0L, true)
         val library = Library(this)
         val prior = library.get(media.id)?.progress ?: 0
         library.save(media, maxOf(prior, number))
@@ -134,8 +155,9 @@ class PlayerActivity : Activity() {
     }
 
     override fun onStop() {
+        checkpoint.removeCallbacks(saveTask)
         player?.let {
-            if (it.playbackState != Player.STATE_ENDED) settings.remember(media.id, episode + current, urls[current], it.currentPosition)
+            savePosition(it)
             playerView.player = null
             it.release()
         }
