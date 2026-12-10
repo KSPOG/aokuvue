@@ -43,6 +43,8 @@ assert_label AOKUVUE
 tap_label Library
 assert_label "Your library"
 tap_label Settings
+assert_label "Check for updates"
+assert_label "Automatically check for updates"
 assert_label "Global playback preferences"
 tap_label "Global playback preferences"
 assert_label "Global playback preferences"
