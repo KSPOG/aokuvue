@@ -1,4 +1,4 @@
-# Aokuvue Android 0.7.0 activity preview
+# Aokuvue Android 0.8.0 account preview
 
 Native Android app, separate from the JavaFX Windows application.
 
@@ -38,3 +38,6 @@ Language codes ja/en and maximum height preferences influence variant ordering. 
 
 ## Activity and fallback
 The library now displays unfinished watch/reading activity and a chronological history (up to 300 records). Playback checkpoints are recorded every 15 seconds while ready and on stop; successfully loaded manga pages are recorded immediately. MangaDex resume resolves fresh URLs from the saved chapter ID. Anime resume uses the existing direct-link dialog with saved episode/URL. Manual manga entries reopen title details. Clearing activity does not erase saved titles or resume preferences. Alternate same-language server fallback now applies to every episode in a catalog playlist. A working bundled anime catalog, AniList authentication, real-device tests and production signing are still outstanding.
+
+## AniList account
+Open Settings > Connect AniList account. Authorize in the system browser using the existing desktop application client ID, paste the token, and verify Viewer. Tokens are encrypted with Android Keystore AES-GCM; disconnect removes the stored token and key. Import merges non-adult anime/manga titles and keeps the larger local progress. Opt-in completion uploads preserve existing remote status and do not intentionally reduce remote progress. Upload failures retain local progress; no durable retry queue or full two-way reconciliation is included. Account import and token flow require live device validation. The bundled anime provider and production signing remain pending.
