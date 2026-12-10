@@ -20,6 +20,18 @@ object ProgressSync {
                 .onFailure { notifyFailure(app, "Could not queue AniList progress. Local library retained.") }
         }
     }
+    fun changeProgress(context: Context, media: MediaTitle, progress: Int, upload: Boolean) {
+        require(progress >= 0 && (media.count <= 0 || progress <= media.count))
+        val app = context.applicationContext
+        val vault = AccountToken(app)
+        val account = vault.userId()
+        if (upload) {
+            check(account > 0 && vault.read() != null) { "Connect AniList first" }
+            SyncQueue(app).enqueueManual(account, media.id, progress)
+        }
+        Library(app).save(media, progress)
+        if (upload) worker.execute { drain(app) }
+    }
     fun changeStatus(context: Context, media: MediaTitle, status: ListStatus, upload: Boolean) {
         val app = context.applicationContext
         val vault = AccountToken(app)
@@ -55,7 +67,7 @@ object ProgressSync {
             check(api.viewer().id == account) { "Account changed" }
             val remote = api.collection(account, "ANIME") + api.collection(account, "MANGA")
             check(vault.userId() == account && vault.read() == token && (force || vault.autoImport())) { "Account or sync setting changed" }
-            val count = Library(app).mergeRemote(remote, SyncQueue(app).statuses(account).associate { it.mediaId to it.status })
+            val count = Library(app).mergeRemote(remote, SyncQueue(app).statuses(account).associate { it.mediaId to it.status }, SyncQueue(app).manualEntries(account).associate { it.mediaId to it.progress })
             vault.markImport(System.currentTimeMillis())
             count
         }
@@ -70,7 +82,8 @@ object ProgressSync {
         val queue = SyncQueue(app)
         val pending = if (vault.autoSync()) queue.entries(account) else emptyList()
         val statuses = queue.statuses(account)
-        if (pending.isEmpty() && statuses.isEmpty()) return
+        val manual = queue.manualEntries(account)
+        if (pending.isEmpty() && statuses.isEmpty() && manual.isEmpty()) return
         val token = vault.read() ?: return
         val result = runCatching {
             val api = AniListAccount(token)
@@ -81,13 +94,20 @@ object ProgressSync {
                 api.pushStatus(entry.mediaId, entry.status)
                 queue.acknowledgeStatus(account, entry)
             }
+            for (entry in manual) {
+                if (vault.userId() != account || vault.read() != token) return@runCatching
+                if (!queue.manualEntries(account).contains(entry)) continue
+                api.pushExactProgress(account, entry.mediaId, entry.progress)
+                queue.acknowledgeManual(account, entry)
+            }
             for (entry in pending) {
                 if (!vault.autoSync() || vault.userId() != account || vault.read() != token) break
+                if (!queue.entries(account).contains(entry) || queue.manualEntries(account).any { it.mediaId == entry.mediaId }) continue
                 api.pushProgress(account, entry.mediaId, entry.progress)
                 queue.acknowledge(account, entry)
             }
         }
-        if (result.isFailure) notifyFailure(app, "AniList sync paused. Pending progress will be retried.")
+        if (result.isFailure) notifyFailure(app, "AniList sync paused. Pending changes will be retried.")
     }
     private fun notifyFailure(app: Context, message: String) {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
