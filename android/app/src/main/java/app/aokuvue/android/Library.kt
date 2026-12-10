@@ -26,7 +26,7 @@ class Library(context: Context) {
         val merged = entries().associateBy { it.media.id }.toMutableMap()
         remote.forEach { entry ->
             val prior = merged[entry.media.id]
-            merged[entry.media.id] = Entry(entry.media, maxOf(prior?.progress ?: 0, entry.progress))
+            merged[entry.media.id] = Entry(entry.media, ProgressMerge.highest(prior?.progress ?: 0, entry.progress))
         }
         write(merged.values.toList())
         remote.size
