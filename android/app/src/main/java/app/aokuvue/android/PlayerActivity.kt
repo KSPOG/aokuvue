@@ -37,6 +37,7 @@ class PlayerActivity : Activity() {
     private var resolutionGeneration = 0
     private var resolving = false
     private val recoveryAttempts = mutableSetOf<Int>()
+    private val attemptedStreams = mutableMapOf<Int, MutableSet<String>>()
     private val advancedEpisodes = mutableSetOf<Int>()
     private val skippedMarkers = mutableSetOf<Pair<Int, Boolean>>()
     private val skipTask = object : Runnable {
@@ -79,12 +80,15 @@ class PlayerActivity : Activity() {
         episode = intent.getIntExtra("episode", 1).coerceAtLeast(1)
         urls = (savedInstanceState?.getStringArrayList("resolvedUrls") ?: intent.getStringArrayListExtra("urls"))?.filter { valid(it) }.orEmpty()
         if (urls.isEmpty()) return finish()
-        val plan = runCatching { org.json.JSONArray(intent.getStringExtra("fallbackPlan") ?: "[]") }.getOrElse { org.json.JSONArray() }
+        val plan = runCatching { org.json.JSONArray(savedInstanceState?.getString("remainingFallbacks") ?: intent.getStringExtra("fallbackPlan") ?: "[]") }.getOrElse { org.json.JSONArray() }
         for (i in 0 until minOf(plan.length(), urls.size)) {
             val row = plan.optJSONArray(i) ?: continue
             fallbackUrls[i] = ArrayDeque((0 until row.length()).map { row.optString(it) }.filter { valid(it) }.distinct().filter { it != urls[i] })
         }
-        if (!fallbackUrls.containsKey(0)) fallbackUrls[0] = ArrayDeque(intent.getStringArrayListExtra("fallbackUrls")?.filter { valid(it) }.orEmpty())
+        if (savedInstanceState == null && !fallbackUrls.containsKey(0)) fallbackUrls[0] = ArrayDeque(intent.getStringArrayListExtra("fallbackUrls")?.filter { valid(it) }.orEmpty())
+        savedInstanceState?.getBundle("attemptedStreams")?.let { bundle ->
+            bundle.keySet().forEach { key -> key.toIntOrNull()?.let { index -> attemptedStreams[index] = bundle.getStringArrayList(key).orEmpty().toMutableSet() } }
+        }
         current = savedInstanceState?.getInt("current")?.coerceIn(0, urls.lastIndex) ?: 0
         val metadataArray = runCatching { org.json.JSONArray(savedInstanceState?.getString("playbackMetadata") ?: intent.getStringExtra("playbackMetadata") ?: "[]") }.getOrElse { org.json.JSONArray() }
         for (i in 0 until minOf(metadataArray.length(), urls.size)) metadataArray.optJSONObject(i)?.let { metadata[i] = PlaybackMetadata.parse(it) }
@@ -99,7 +103,7 @@ class PlayerActivity : Activity() {
             addView(LinearLayout(this@PlayerActivity).apply {
             addView(Button(this@PlayerActivity).apply { text = "Back"; setOnClickListener { finish() } })
             addView(Button(this@PlayerActivity).apply { text = "Fullscreen"; setOnClickListener { toggleFullscreen() } })
-            addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> recoveryAttempts.remove(episode + current); p.prepare(); p.play() } } })
+            addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> recoveryAttempts.remove(episode + current); attemptedStreams.remove(current); advancedEpisodes.remove(episode + current); p.prepare(); p.play() } } })
             addView(Button(this@PlayerActivity).apply { text = "Audio"; setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) } })
             addView(Button(this@PlayerActivity).apply { text = "Subtitles"; setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) } })
             addView(Button(this@PlayerActivity).apply { text = "Quality"; setOnClickListener { chooseQuality() } })
@@ -125,8 +129,16 @@ class PlayerActivity : Activity() {
     }
 
     private fun valid(value: String): Boolean {
+        if (EpisodeCatalog.validHttps(value)) return true
+        // Local synthetic fixtures are permitted only in debuggable builds and only within the app cache.
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
         val uri = Uri.parse(value)
-        return uri.scheme == "https" && !uri.host.isNullOrBlank()
+        if (uri.scheme != "file" || !uri.authority.isNullOrEmpty()) return false
+        return runCatching {
+            val file = java.io.File(checkNotNull(uri.path)).canonicalFile
+            val directory = java.io.File(cacheDir, "player-runtime").canonicalFile
+            file.path.startsWith(directory.path + java.io.File.separator) && file.isFile
+        }.getOrDefault(false)
     }
 
     private fun updateStatus() {
@@ -160,6 +172,7 @@ class PlayerActivity : Activity() {
                 updateStatus()
             }
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY && !resolving) updateStatus()
                 if (state == Player.STATE_ENDED) {
                     completed(current)
                     val number = episode + current
@@ -167,12 +180,17 @@ class PlayerActivity : Activity() {
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                val failed = attemptedStreams.getOrPut(current) { mutableSetOf() }
+                failed.add(urls[current])
                 val alternates = fallbackUrls[current]
+                while (alternates?.firstOrNull()?.let { it in failed } == true) alternates.removeFirst()
                 if (alternates != null && alternates.isNotEmpty()) {
                     val alternate = alternates.removeFirst()
+                    failed.add(alternate)
                     val resume = p.currentPosition.coerceAtLeast(0L)
                     urls = urls.toMutableList().apply { set(current, alternate) }
                     metadata.remove(current)
+                    externalSubtitles.remove(current)
                     val item = buildItem(current, alternate)
                     p.replaceMediaItem(current, item)
                     p.seekTo(current, resume)
@@ -394,7 +412,7 @@ class PlayerActivity : Activity() {
         val index = current
         val number = episode + index + (if (next) 1 else 0)
         val resume = if (next) 0L else p.currentPosition.coerceAtLeast(0L)
-        val excluded = if (next) emptySet() else setOf(urls[index])
+        val excluded = if (next) emptySet() else attemptedStreams[index].orEmpty() + urls[index]
         val token = ++resolutionGeneration
         resolving = true
         status.text = if (next) "Loading next episode…" else "Refreshing stream…"
@@ -406,7 +424,11 @@ class PlayerActivity : Activity() {
                 if (current != index) return@runOnUiThread
                 result.onSuccess { url ->
                     provider.rememberStream(media.id, number, url)
-                    if (!next) metadata.remove(index)
+                    if (!next) {
+                        metadata.remove(index)
+                        externalSubtitles.remove(index)
+                        attemptedStreams.getOrPut(index) { mutableSetOf() }.add(url)
+                    }
                     val item = buildItem(if (next) urls.size else index, url)
                     if (next) {
                         urls = urls + url
@@ -456,6 +478,8 @@ class PlayerActivity : Activity() {
         outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
         outState.putInt("current", current)
         outState.putStringArrayList("resolvedUrls", ArrayList(urls))
+        outState.putString("remainingFallbacks", org.json.JSONArray().apply { urls.indices.forEach { index -> put(org.json.JSONArray(fallbackUrls[index]?.toList().orEmpty())) } }.toString())
+        outState.putBundle("attemptedStreams", Bundle().apply { attemptedStreams.forEach { (index, values) -> putStringArrayList(index.toString(), ArrayList(values)) } })
         super.onSaveInstanceState(outState)
     }
 
