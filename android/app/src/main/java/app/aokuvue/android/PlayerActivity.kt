@@ -24,6 +24,19 @@ class PlayerActivity : Activity() {
     private var urls = emptyList<String>()
     private var current = 0
     private var fullscreen = false
+    private val checkpoint = android.os.Handler(android.os.Looper.getMainLooper())
+    private val saveTask = object : Runnable {
+        override fun run() {
+            player?.let { savePosition(it) }
+            if (player != null) checkpoint.postDelayed(this, 15000)
+        }
+    }
+    private fun savePosition(p: Player) {
+        if (p.playbackState != Player.STATE_READY || p.currentPosition <= 0L) return
+        val number = episode + current
+        settings.remember(media.id, number, urls[current], p.currentPosition)
+        History(this).record(media, number, number.toString(), "", p.currentPosition, p.duration, false)
+    }
     private val fallbackUrls = ArrayDeque<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,11 +124,13 @@ class PlayerActivity : Activity() {
         })
         p.prepare()
         p.playWhenReady = settings.autoplay(media.id)
+        checkpoint.postDelayed(saveTask, 15000)
     }
 
     private fun completed(index: Int) {
         val number = episode + index
         settings.remember(media.id, number, urls[index], 0L)
+        History(this).record(media, number, number.toString(), "", 0L, 0L, true)
         val library = Library(this)
         val prior = library.get(media.id)?.progress ?: 0
         library.save(media, maxOf(prior, number))
@@ -134,8 +149,9 @@ class PlayerActivity : Activity() {
     }
 
     override fun onStop() {
+        checkpoint.removeCallbacks(saveTask)
         player?.let {
-            if (it.playbackState != Player.STATE_ENDED) settings.remember(media.id, episode + current, urls[current], it.currentPosition)
+            savePosition(it)
             playerView.player = null
             it.release()
         }
