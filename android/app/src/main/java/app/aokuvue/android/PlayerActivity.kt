@@ -1,6 +1,9 @@
 package app.aokuvue.android
 
 import android.app.Activity
+import android.app.AlertDialog
+import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionOverride
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.net.Uri
@@ -24,6 +27,9 @@ class PlayerActivity : Activity() {
     private var urls = emptyList<String>()
     private var current = 0
     private var fullscreen = false
+    private var playbackSpeed = 1f
+    private var resumeOnStart = true
+    private var resumePosition: Long? = null
     private val resolver = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var resolutionGeneration = 0
     private var resolving = false
@@ -59,12 +65,22 @@ class PlayerActivity : Activity() {
         if (!fallbackUrls.containsKey(0)) fallbackUrls[0] = ArrayDeque(intent.getStringArrayListExtra("fallbackUrls")?.filter { valid(it) }.orEmpty())
         current = savedInstanceState?.getInt("current")?.coerceIn(0, urls.lastIndex) ?: 0
         settings = MediaPreferences(this)
+        playbackSpeed = savedInstanceState?.getFloat("speed") ?: settings.speed(media.id)
+        resumeOnStart = savedInstanceState?.getBoolean("playing") ?: (intent.getBooleanExtra("resumeNow", false) || settings.autoplay(media.id))
+        resumePosition = savedInstanceState?.getLong("position")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-        root.addView(LinearLayout(this).apply {
+        root.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(LinearLayout(this@PlayerActivity).apply {
             addView(Button(this@PlayerActivity).apply { text = "Back"; setOnClickListener { finish() } })
             addView(Button(this@PlayerActivity).apply { text = "Fullscreen"; setOnClickListener { toggleFullscreen() } })
-            addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.prepare(); player?.play() } })
+            addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> recoveryAttempts.remove(episode + current); p.prepare(); p.play() } } })
+            addView(Button(this@PlayerActivity).apply { text = "Audio"; setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) } })
+            addView(Button(this@PlayerActivity).apply { text = "Subtitles"; setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) } })
+            addView(Button(this@PlayerActivity).apply { text = "Quality"; setOnClickListener { chooseQuality() } })
+            addView(Button(this@PlayerActivity).apply { text = "Speed"; setOnClickListener { chooseSpeed() } })
+            })
         })
         status = TextView(this).apply { setTextColor(Color.WHITE) }
         root.addView(status)
@@ -100,7 +116,10 @@ class PlayerActivity : Activity() {
                 if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
             }.build()
         }
-        p.setMediaItems(items, current, settings.position(media.id, episode + current, urls[current]))
+        p.setMediaItems(items, current, resumePosition ?: settings.position(media.id, episode + current, urls[current]))
+        resumePosition = null
+        p.setPlaybackSpeed(playbackSpeed)
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !settings.subtitles(media.id)).setPreferredTextLanguage(settings.subtitleLanguage(media.id)).build()
         p.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val previous = current
@@ -140,8 +159,70 @@ class PlayerActivity : Activity() {
             }
         })
         p.prepare()
-        p.playWhenReady = intent.getBooleanExtra("resumeNow", false) || settings.autoplay(media.id)
+        p.playWhenReady = resumeOnStart
         checkpoint.postDelayed(saveTask, 15000)
+    }
+
+    private fun chooseTrack(type: Int) {
+        val p = player ?: return
+        val choices = mutableListOf<Pair<androidx.media3.common.Tracks.Group, Int>>()
+        for (group in p.currentTracks.groups) {
+            if (group.type != type) continue
+            for (i in 0 until group.length) if (group.isTrackSupported(i)) choices.add(group to i)
+        }
+        val text = type == C.TRACK_TYPE_TEXT
+        val labels = mutableListOf(if (text) "Off" else "Automatic")
+        choices.forEach { (group, index) ->
+            val format = group.getTrackFormat(index)
+            labels.add(listOfNotNull(format.label, format.language).distinct().joinToString(" • ").ifBlank { "Track " + labels.size })
+        }
+        if (choices.isEmpty() && !text) {
+            Toast.makeText(this, "No alternate audio tracks exposed by this stream.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle(if (text) "Subtitles" else "Audio tracks")
+            .setItems(labels.toTypedArray()) { _, selected ->
+                if (player !== p) return@setItems
+                val builder = p.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+                    .setTrackTypeDisabled(type, text && selected == 0)
+                if (selected > 0) {
+                    val (group, index) = choices[selected - 1]
+                    builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+                    val language = group.getTrackFormat(index).language
+                    if (text) settings.setSubtitles(media.id, true, language)
+                    else if (!language.isNullOrBlank()) {
+                        settings.set(media.id, settings.autoplay(media.id), language, settings.height(media.id))
+                        builder.setPreferredAudioLanguage(language)
+                    }
+                } else if (text) settings.setSubtitles(media.id, false, null)
+                p.trackSelectionParameters = builder.build()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun chooseQuality() {
+        val p = player ?: return
+        val heights = intArrayOf(0, 360, 480, 720, 1080, 1440, 2160)
+        val labels = heights.map { if (it == 0) "Automatic" else it.toString() + "p maximum" }
+        AlertDialog.Builder(this).setTitle("Video quality")
+            .setSingleChoiceItems(labels.toTypedArray(), heights.indexOf(settings.height(media.id))) { dialog, index ->
+                val height = heights[index]
+                settings.set(media.id, settings.autoplay(media.id), settings.language(media.id), height)
+                if (player === p) p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .setMaxVideoSize(Int.MAX_VALUE, if (height == 0) Int.MAX_VALUE else height).build()
+                dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun chooseSpeed() {
+        val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        AlertDialog.Builder(this).setTitle("Playback speed")
+            .setSingleChoiceItems(speeds.map { it.toString() + "×" }.toTypedArray(), speeds.indexOfFirst { it == playbackSpeed }) { dialog, index ->
+                playbackSpeed = speeds[index]
+                settings.setSpeed(media.id, playbackSpeed)
+                player?.setPlaybackSpeed(playbackSpeed)
+                dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun resolveProvider(p: ExoPlayer, next: Boolean): Boolean {
@@ -160,6 +241,7 @@ class PlayerActivity : Activity() {
             runOnUiThread {
                 if (token != resolutionGeneration || player !== p) return@runOnUiThread
                 resolving = false
+                if (current != index) return@runOnUiThread
                 result.onSuccess { url ->
                     provider.rememberStream(media.id, number, url)
                     val item = MediaItem.Builder().setUri(url).apply {
@@ -207,6 +289,9 @@ class PlayerActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putFloat("speed", playbackSpeed)
+        outState.putBoolean("playing", player?.playWhenReady ?: resumeOnStart)
+        outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
         outState.putInt("current", current)
         outState.putStringArrayList("resolvedUrls", ArrayList(urls))
         super.onSaveInstanceState(outState)
@@ -217,6 +302,8 @@ class PlayerActivity : Activity() {
         resolving = false
         checkpoint.removeCallbacks(saveTask)
         player?.let {
+            resumeOnStart = it.playWhenReady
+            resumePosition = if (it.playbackState == Player.STATE_ENDED) 0L else it.currentPosition.coerceAtLeast(0L)
             savePosition(it)
             playerView.player = null
             it.release()
