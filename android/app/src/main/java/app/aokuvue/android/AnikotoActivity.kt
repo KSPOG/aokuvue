@@ -56,6 +56,7 @@ class AnikotoActivity : Activity() {
             val result = runCatching(work)
             runOnUiThread {
                 if (destroyed || generation != token) return@runOnUiThread
+                SourceHealth(this).record(SourceHealth.Source.ANIKOTO, result.isSuccess)
                 result.onSuccess {
                     status.text = "● Anikoto • Catalog request succeeded"
                     status.setTextColor(Color.rgb(104, 220, 150))
