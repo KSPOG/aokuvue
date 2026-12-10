@@ -274,7 +274,10 @@ class MainActivity : Activity() {
         }
         list.addView(button(if (media.type == "ANIME") "Open video source" else "Open chapter pages") { openMedia(media) })
         if (media.type == "ANIME") list.addView(button("Playback preferences") { playbackPreferences(media) })
-        list.addView(label("Use authorized direct HTTPS media links. Automatic provider discovery is pending.", color = muted))
+        list.addView(button("Find providers and episodes") {
+            startActivity(android.content.Intent(this, SourcesActivity::class.java).putExtra("media", media.json().toString()))
+        })
+        list.addView(label("Direct HTTPS links play natively. Catalog provider pages open externally.", color = muted))
     }
 
     private fun openMedia(media: MediaTitle) {
@@ -363,7 +366,7 @@ class MainActivity : Activity() {
         val list = contentScroll()
         list.addView(label("Settings", 22f))
         list.addView(label("Aokuvue Android • Media preview", color = violet))
-        list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Automatic provider discovery and account sync are pending.", color = muted))
+        list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available; native provider resolution and account sync are pending.", color = muted))
     }
 
     override fun onBackPressed() {

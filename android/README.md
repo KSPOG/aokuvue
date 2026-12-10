@@ -1,4 +1,4 @@
-# Aokuvue Android 0.3.0 media preview
+# Aokuvue Android 0.4.0 source preview
 
 Native Android app, separate from the JavaFX Windows application.
 
@@ -20,3 +20,6 @@ Anime playback, provider integration, manga chapter reading, AniList account syn
 Open a catalog title and select Open video source or Open chapter pages. Supply authorized direct HTTPS URLs, one per consecutive episode or image page. The Media3 player supports MP4, HLS and DASH, playlist transitions, resume, fullscreen and preferred audio language/maximum resolution. The reader supports page navigation, bounded image decoding and saved page position. Direct links are not an automatic provider adapter; availability and rights are the responsibility of the source. Account sync, automatic source discovery and production signing remain pending.
 
 Device validation: test a permitted MP4/HLS/DASH source, playlist transition with autoplay on/off, background/foreground resume, rotation/fullscreen, error retry, and image-page navigation and persistence. CI compilation is not runtime validation.
+
+## Source discovery
+Title details now offer Find providers and episodes. AniList-linked HTTPS provider and episode pages are listed with catalog connectivity status and retry. Links open in the registered external app or browser; catalog reachability is not a provider health check. Native playback remains available for authorized direct media URLs. MangaDex chapter retrieval and automatic native provider resolution remain pending.
