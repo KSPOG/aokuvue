@@ -112,6 +112,11 @@ class AccountActivity : Activity() {
                 ProgressSync.retry(this)
                 status.text = if (vault.autoSync()) "Retry requested. Reopen account settings to refresh pending count." else "Enable progress sync first."
             })
+            root.addView(label("Pending list status updates: " + SyncQueue(this).statuses(vault.userId()).size))
+            root.addView(button("Retry list status updates") {
+                ProgressSync.retry(this)
+                status.text = "Retry requested for explicitly queued status changes."
+            })
             root.addView(button("Disconnect account") {
                 SyncQueue(this).clear(vault.userId())
                 vault.clear()
