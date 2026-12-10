@@ -10,7 +10,7 @@ import javax.net.ssl.HttpsURLConnection
  * never by an approximate title match. No authentication or DRM bypass is performed.
  */
 class EpisodeCatalog {
-    data class Variant(val url: String, val server: String, val language: String, val height: Int)
+    data class Variant(val url: String, val server: String, val language: String, val height: Int, val metadata: PlaybackMetadata = PlaybackMetadata())
     data class Episode(val number: Int, val variants: List<Variant>)
 
     fun load(endpoint: String, media: MediaTitle): List<Episode> {
@@ -65,7 +65,7 @@ class EpisodeCatalog {
                     if (!validHttps(url)) continue
                     val language = item.optString("language", "unknown").lowercase(java.util.Locale.ROOT)
                     result.getOrPut(number) { mutableListOf() }.add(Variant(url,
-                        item.optString("server", "Default"), language, item.optInt("height").coerceAtLeast(0)))
+                        item.optString("server", "Default"), language, item.optInt("height").coerceAtLeast(0), PlaybackMetadata.parse(item)))
                 }
             }
             return result.entries.sortedBy { it.key }.map { Episode(it.key, it.value.distinctBy { v -> v.url }) }
