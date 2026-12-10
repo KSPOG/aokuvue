@@ -38,11 +38,18 @@ class ProviderPlayback(context: Context) {
         val servers = source.servers(match.series, episode)
         val candidates = servers.filter { match.language.isBlank() || it.language.equals(match.language, true) }
             .sortedByDescending { it.name == match.server }
+        var failed = 0
+        var unsupported = 0
+        var unchanged = 0
+        if (candidates.isEmpty()) error("No servers for the selected language")
         for (server in candidates.take(5)) {
-            val url = runCatching { source.resolve(match.series, server) }.getOrNull() ?: continue
-            if (isDirect(url) && url !in excluded) return url
+            val url = runCatching { source.resolve(match.series, server) }.getOrNull()
+            if (url == null) { failed++; continue }
+            if (!isDirect(url)) { unsupported++; continue }
+            if (url in excluded) { unchanged++; continue }
+            return url
         }
-        error("No supported direct stream available")
+        error("No supported direct stream: " + failed + " request failures, " + unsupported + " unsupported responses, " + unchanged + " unchanged URLs")
     }
     companion object {
         fun validSeries(value: String): Boolean = runCatching {

@@ -17,13 +17,26 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackRuntimeTest {
-    @Test fun decodesLocalVideoAndAdvancesPlayback() {
+    @Test fun decodesLocalVideoAndAdvancesPlayback() = playFixture("runtime-fixture.mp4")
+    @Test fun playsLocalHls() = playFixture("hls/index.m3u8")
+    @Test fun playsLocalDash() = playFixture("dash/index.mpd")
+
+    private fun playFixture(asset: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val fixture = File(context.cacheDir, "runtime-fixture.mp4")
-        instrumentation.context.assets.open("runtime-fixture.mp4").use { input ->
-            fixture.outputStream().use { input.copyTo(it) }
+        val directory = File(context.cacheDir, "playback-" + java.util.UUID.randomUUID()).apply { mkdirs() }
+        val assets = instrumentation.context.assets
+        fun copy(path: String) {
+            val children = assets.list(path).orEmpty()
+            if (children.isNotEmpty()) children.forEach { copy(path + "/" + it) }
+            else {
+                val destination = File(directory, path)
+                destination.parentFile?.mkdirs()
+                assets.open(path).use { input -> destination.outputStream().use { input.copyTo(it) } }
+            }
         }
+        copy(asset.substringBeforeLast('/', asset))
+        val fixture = File(directory, asset)
         val ready = CountDownLatch(1)
         val ended = CountDownLatch(1)
         val failure = AtomicReference<PlaybackException?>()
@@ -64,7 +77,7 @@ class PlaybackRuntimeTest {
             }
         } finally {
             instrumentation.runOnMainSync { instance?.release() }
-            fixture.delete()
+            directory.deleteRecursively()
         }
     }
 }
