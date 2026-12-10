@@ -1,4 +1,4 @@
-# Aokuvue Android 0.2.0 catalog preview
+# Aokuvue Android 0.3.0 media preview
 
 Native Android app, separate from the JavaFX Windows application.
 
@@ -15,3 +15,8 @@ On Android 8+ test launch, trending catalogs, search, load more, network failure
 
 ## Remaining scope
 Anime playback, provider integration, manga chapter reading, AniList account synchronization, advanced preferences, desktop parity, device testing, signing and public release. The debug APK is not a production release.
+
+## Media preview
+Open a catalog title and select Open video source or Open chapter pages. Supply authorized direct HTTPS URLs, one per consecutive episode or image page. The Media3 player supports MP4, HLS and DASH, playlist transitions, resume, fullscreen and preferred audio language/maximum resolution. The reader supports page navigation, bounded image decoding and saved page position. Direct links are not an automatic provider adapter; availability and rights are the responsibility of the source. Account sync, automatic source discovery and production signing remain pending.
+
+Device validation: test a permitted MP4/HLS/DASH source, playlist transition with autoplay on/off, background/foreground resume, rotation/fullscreen, error retry, and image-page navigation and persistence. CI compilation is not runtime validation.

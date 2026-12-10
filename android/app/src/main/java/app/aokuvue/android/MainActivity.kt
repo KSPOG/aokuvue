@@ -272,7 +272,81 @@ class MainActivity : Activity() {
                     }.setNegativeButton("Cancel", null).show()
             })
         }
-        list.addView(label(if (media.type == "ANIME") "Playback is not yet available in this Android preview." else "Chapter reading is not yet available in this Android preview.", color = muted))
+        list.addView(button(if (media.type == "ANIME") "Open video source" else "Open chapter pages") { openMedia(media) })
+        if (media.type == "ANIME") list.addView(button("Playback preferences") { playbackPreferences(media) })
+        list.addView(label("Use authorized direct HTTPS media links. Automatic provider discovery is pending.", color = muted))
+    }
+
+    private fun openMedia(media: MediaTitle) {
+        val anime = media.type == "ANIME"
+        val preferences = MediaPreferences(this)
+        val fields = column()
+        val number = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = if (anime) "First episode number" else "Chapter number"
+            setText(if (anime) preferences.lastEpisode(media.id).toString() else "1")
+        }
+        val urls = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            hint = if (anime) "One authorized HTTPS video URL per consecutive episode" else "One authorized HTTPS image URL per page"
+            minLines = 4
+            if (anime) setText(preferences.lastUri(media.id, preferences.lastEpisode(media.id)))
+        }
+        fields.addView(number)
+        fields.addView(urls)
+        val dialog = AlertDialog.Builder(this).setTitle(if (anime) "Play videos" else "Open manga chapter")
+            .setView(fields).setPositiveButton("Open", null).setNegativeButton("Cancel", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val n = number.text.toString().toIntOrNull()
+                val links = urls.text.toString().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+                if (n == null || n < 1 || n > 100000 || links.isEmpty() || links.size > 200 ||
+                    links.any { val uri = android.net.Uri.parse(it); uri.scheme != "https" || uri.host.isNullOrBlank() }) {
+                    Toast.makeText(this, "Enter a valid number and 1–200 HTTPS URLs.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                if (anime && media.count > 0 && n + links.size - 1 > media.count) {
+                    Toast.makeText(this, "Episode range exceeds the known episode count.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val target = if (anime) PlayerActivity::class.java else ReaderActivity::class.java
+                startActivity(android.content.Intent(this, target).putExtra("media", media.json().toString())
+                    .putExtra(if (anime) "episode" else "chapter", n)
+                    .putStringArrayListExtra("urls", ArrayList(links)))
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun playbackPreferences(media: MediaTitle) {
+        val preferences = MediaPreferences(this)
+        val fields = column()
+        val auto = CheckBox(this).apply { text = "Autoplay"; isChecked = preferences.autoplay(media.id) }
+        val languages = listOf("Japanese audio (Sub preference)", "English audio (Dub preference)")
+        val language = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, languages)
+            setSelection(if (preferences.language(media.id) == "en") 1 else 0)
+        }
+        val heights = listOf(0, 480, 720, 1080)
+        val quality = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Auto", "480p max", "720p max", "1080p max"))
+            setSelection(heights.indexOf(preferences.height(media.id)).coerceAtLeast(0))
+        }
+        fields.addView(auto)
+        fields.addView(label("Audio preference"))
+        fields.addView(language)
+        fields.addView(label("Resolution preference"))
+        fields.addView(quality)
+        AlertDialog.Builder(this).setTitle("Series playback preferences").setView(fields)
+            .setPositiveButton("Save") { _, _ ->
+                preferences.set(media.id, auto.isChecked, if (language.selectedItemPosition == 1) "en" else "ja", heights[quality.selectedItemPosition])
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        detail?.let { showDetail(it) }
     }
 
     private fun renderLibrary() {
@@ -288,8 +362,8 @@ class MainActivity : Activity() {
     private fun renderSettings() {
         val list = contentScroll()
         list.addView(label("Settings", 22f))
-        list.addView(label("Aokuvue Android • Catalog preview", color = violet))
-        list.addView(label("Catalog: AniList\nLibrary: local device storage\nAccount sync, streaming, reading and advanced preferences are pending.", color = muted))
+        list.addView(label("Aokuvue Android • Media preview", color = violet))
+        list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Automatic provider discovery and account sync are pending.", color = muted))
     }
 
     override fun onBackPressed() {
