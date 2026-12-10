@@ -4,12 +4,19 @@ import android.content.Context
 
 class MediaPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("media_settings", Context.MODE_PRIVATE)
-    fun autoplay(id: Int) = prefs.getBoolean("autoplay_$id", true)
-    fun language(id: Int) = prefs.getString("language_$id", "ja") ?: "ja"
-    fun height(id: Int) = prefs.getInt("height_$id", 0)
+    fun autoplay(id: Int) = prefs.getBoolean("autoplay_$id", prefs.getBoolean("default_autoplay", true))
+    fun language(id: Int) = prefs.getString("language_$id", prefs.getString("default_language", "ja")) ?: "ja"
+    fun height(id: Int) = prefs.getInt("height_$id", prefs.getInt("default_height", 0))
     fun set(id: Int, autoplay: Boolean, language: String, height: Int) {
         prefs.edit().putBoolean("autoplay_$id", autoplay).putString("language_$id", language)
             .putInt("height_$id", height).apply()
+    }
+    fun setDefaults(autoplay: Boolean, language: String, height: Int) {
+        prefs.edit().putBoolean("default_autoplay", autoplay).putString("default_language", language)
+            .putInt("default_height", height).apply()
+    }
+    fun resetSeries(id: Int) {
+        prefs.edit().remove("autoplay_" + id).remove("language_" + id).remove("height_" + id).apply()
     }
     fun position(id: Int, episode: Int, uri: String): Long =
         if (prefs.getString("uri_${id}_$episode", "") == uri) prefs.getLong("position_${id}_$episode", 0L) else 0L

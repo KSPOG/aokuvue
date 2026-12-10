@@ -65,15 +65,18 @@ class AniListAccount(private val token: String) {
         throw IllegalStateException("Collection exceeds import limit.")
     }
     fun pushProgress(userId: Int, media: MediaTitle, progress: Int) {
-        require(progress > 0)
+        pushProgress(userId, media.id, progress)
+    }
+    fun pushProgress(userId: Int, mediaId: Int, progress: Int) {
+        require(progress > 0 && mediaId > 0)
         val current = execute("""
             query Progress(@user: Int!, @media: Int!) {
                 Page(perPage: 1) { mediaList(userId: @user, mediaId: @media) { id progress } }
             }
-        """.trimIndent(), JSONObject().put("user", userId).put("media", media.id))
+        """.trimIndent(), JSONObject().put("user", userId).put("media", mediaId))
             .getJSONObject("Page").getJSONArray("mediaList").optJSONObject(0)
         if (current != null && current.optInt("progress") >= progress) return
-        val vars = JSONObject().put("media", media.id).put("progress", progress)
+        val vars = JSONObject().put("media", mediaId).put("progress", progress)
         val mutation = if (current != null) """
             mutation Progress(@media: Int!, @progress: Int!) {
                 SaveMediaListEntry(mediaId: @media, progress: @progress) { id progress }
