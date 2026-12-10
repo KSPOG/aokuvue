@@ -24,6 +24,13 @@ class MediaPreferences(context: Context) {
         prefs.edit().putString("uri_${id}_$episode", uri).putLong("position_${id}_$episode", position.coerceAtLeast(0))
             .putInt("last_episode_$id", episode).apply()
     }
+    fun speed(id: Int): Float = prefs.getFloat("speed_" + id, 1f).coerceIn(0.5f, 2f)
+    fun setSpeed(id: Int, speed: Float) { prefs.edit().putFloat("speed_" + id, speed.coerceIn(0.5f, 2f)).apply() }
+    fun subtitles(id: Int): Boolean = prefs.getBoolean("subtitles_" + id, true)
+    fun subtitleLanguage(id: Int): String? = prefs.getString("subtitle_language_" + id, null)
+    fun setSubtitles(id: Int, enabled: Boolean, language: String?) {
+        prefs.edit().putBoolean("subtitles_" + id, enabled).putString("subtitle_language_" + id, language).apply()
+    }
     fun lastEpisode(id: Int) = prefs.getInt("last_episode_$id", 1)
     fun lastUri(id: Int, episode: Int) = prefs.getString("uri_${id}_$episode", "") ?: ""
     fun readerPage(id: Int, chapter: Int, source: String): Int =
