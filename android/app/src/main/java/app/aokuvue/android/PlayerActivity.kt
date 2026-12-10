@@ -369,12 +369,18 @@ class PlayerActivity : Activity() {
                     val (group, index) = choices[selected - 1]
                     builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
                     val language = group.getTrackFormat(index).language
-                    if (text) settings.setSubtitles(media.id, true, language)
+                    if (text) {
+                        settings.setSubtitles(media.id, true, language)
+                        builder.setPreferredTextLanguage(language)
+                    }
                     else if (!language.isNullOrBlank()) {
                         settings.set(media.id, settings.autoplay(media.id), language, settings.height(media.id))
                         builder.setPreferredAudioLanguage(language)
                     }
-                } else if (text) settings.setSubtitles(media.id, false, null)
+                } else if (text) {
+                    settings.setSubtitles(media.id, false, null)
+                    builder.setPreferredTextLanguage(null)
+                }
                 p.trackSelectionParameters = builder.build()
             }.setNegativeButton("Cancel", null).show()
     }
