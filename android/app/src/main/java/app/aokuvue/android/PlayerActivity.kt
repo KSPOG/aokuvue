@@ -38,6 +38,25 @@ class PlayerActivity : Activity() {
     private var resolving = false
     private val recoveryAttempts = mutableSetOf<Int>()
     private val advancedEpisodes = mutableSetOf<Int>()
+    private val skippedMarkers = mutableSetOf<Pair<Int, Boolean>>()
+    private val skipTask = object : Runnable {
+        override fun run() {
+            player?.let { p ->
+                if (p.isPlaying && !resolving) {
+                    val entry = metadata[current]
+                    val number = episode + current
+                    for (intro in listOf(true, false)) {
+                        val key = number to intro
+                        val enabled = if (intro) settings.autoSkipIntro(media.id) else settings.autoSkipOutro(media.id)
+                        val marker = if (intro) entry?.intro else entry?.outro
+                        val target = marker?.target(p.currentPosition, p.duration)
+                        if (enabled && target != null && skippedMarkers.add(key)) { p.seekTo(target); break }
+                    }
+                }
+            }
+            if (player != null) checkpoint.postDelayed(this, 250)
+        }
+    }
     private val checkpoint = android.os.Handler(android.os.Looper.getMainLooper())
     private val saveTask = object : Runnable {
         override fun run() {
@@ -86,6 +105,7 @@ class PlayerActivity : Activity() {
             addView(Button(this@PlayerActivity).apply { text = "Quality"; setOnClickListener { chooseQuality() } })
             addView(Button(this@PlayerActivity).apply { text = "Speed"; setOnClickListener { chooseSpeed() } })
             if (intent.getBooleanExtra("anikoto", false)) addView(Button(this@PlayerActivity).apply { text = "Sub/Dub"; setOnClickListener { chooseProviderLanguage() } })
+            addView(Button(this@PlayerActivity).apply { text = "Auto skip"; setOnClickListener { configureAutoSkip() } })
             addView(Button(this@PlayerActivity).apply { text = "Skip intro"; setOnClickListener { skipMarker(true) } })
             addView(Button(this@PlayerActivity).apply { text = "Skip outro"; setOnClickListener { skipMarker(false) } })
             addView(Button(this@PlayerActivity).apply { text = "Add subtitle"; setOnClickListener { addSubtitle() } })
@@ -168,6 +188,7 @@ class PlayerActivity : Activity() {
         p.prepare()
         p.playWhenReady = resumeOnStart
         checkpoint.postDelayed(saveTask, 15000)
+        checkpoint.postDelayed(skipTask, 250)
     }
 
     private fun buildItem(index: Int, url: String): MediaItem = MediaItem.Builder().setUri(url).apply {
@@ -187,6 +208,14 @@ class PlayerActivity : Activity() {
         }
         setSubtitleConfigurations(tracks)
     }.build()
+
+    private fun configureAutoSkip() {
+        val values = booleanArrayOf(settings.autoSkipIntro(media.id), settings.autoSkipOutro(media.id))
+        AlertDialog.Builder(this).setTitle("Automatic skipping for this series")
+            .setMultiChoiceItems(arrayOf("Skip intro", "Skip outro"), values) { _, index, checked -> values[index] = checked }
+            .setPositiveButton("Save") { _, _ -> settings.setAutoSkip(media.id, values[0], values[1]) }
+            .setNegativeButton("Cancel", null).show()
+    }
 
     private fun skipMarker(intro: Boolean) {
         val p = player ?: return
@@ -432,8 +461,10 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         resolutionGeneration++
-        resolving = false
         checkpoint.removeCallbacks(saveTask)
+        checkpoint.removeCallbacks(skipTask)
+        if (resolving) { recoveryAttempts.remove(episode + current); advancedEpisodes.remove(episode + current) }
+        resolving = false
         player?.let {
             resumeOnStart = it.playWhenReady
             resumePosition = if (it.playbackState == Player.STATE_ENDED) 0L else it.currentPosition.coerceAtLeast(0L)
