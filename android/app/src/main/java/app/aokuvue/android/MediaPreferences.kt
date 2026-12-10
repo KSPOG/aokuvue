@@ -1,0 +1,27 @@
+package app.aokuvue.android
+
+import android.content.Context
+
+class MediaPreferences(context: Context) {
+    private val prefs = context.getSharedPreferences("media_settings", Context.MODE_PRIVATE)
+    fun autoplay(id: Int) = prefs.getBoolean("autoplay_$id", true)
+    fun language(id: Int) = prefs.getString("language_$id", "ja") ?: "ja"
+    fun height(id: Int) = prefs.getInt("height_$id", 0)
+    fun set(id: Int, autoplay: Boolean, language: String, height: Int) {
+        prefs.edit().putBoolean("autoplay_$id", autoplay).putString("language_$id", language)
+            .putInt("height_$id", height).apply()
+    }
+    fun position(id: Int, episode: Int, uri: String): Long =
+        if (prefs.getString("uri_${id}_$episode", "") == uri) prefs.getLong("position_${id}_$episode", 0L) else 0L
+    fun remember(id: Int, episode: Int, uri: String, position: Long) {
+        prefs.edit().putString("uri_${id}_$episode", uri).putLong("position_${id}_$episode", position.coerceAtLeast(0))
+            .putInt("last_episode_$id", episode).apply()
+    }
+    fun lastEpisode(id: Int) = prefs.getInt("last_episode_$id", 1)
+    fun lastUri(id: Int, episode: Int) = prefs.getString("uri_${id}_$episode", "") ?: ""
+    fun readerPage(id: Int, chapter: Int, source: String): Int =
+        if (prefs.getString("reader_source_${id}_$chapter", "") == source) prefs.getInt("reader_page_${id}_$chapter", 0) else 0
+    fun rememberPage(id: Int, chapter: Int, source: String, page: Int) {
+        prefs.edit().putString("reader_source_${id}_$chapter", source).putInt("reader_page_${id}_$chapter", page).apply()
+    }
+}
