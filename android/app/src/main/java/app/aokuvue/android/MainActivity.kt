@@ -355,6 +355,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        ProgressSync.retry(this)
         if (detail != null) detail?.let { showDetail(it) }
         else if (screen == "LIBRARY") renderLibrary()
         else if (screen == "SETTINGS") renderSettings()
