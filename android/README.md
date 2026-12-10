@@ -64,3 +64,7 @@ Settings > Check for updates checks the public GitHub release list for newer And
 ## 0.29.0 foreground update checks
 
 Settings includes an opt-in automatic update switch (off by default). Checks run on foreground entry or enabling the preference, at most once per 24 hours after success and once per hour after failure, except manual checks. Automatic failures and no-update results are silent. Skip this version suppresses automatic prompts for that release; manual checks still show it. No background service or silent installation is used. Physical-device validation remains pending.
+
+## 0.30.0 immersive player
+
+Fullscreen uses modern Android system-bar controls on API 30+ and legacy immersive flags on API 26–29. Fullscreen survives activity recreation; Back exits fullscreen before leaving playback. The player restores its fullscreen state after leaving picture-in-picture. Emulator coverage exercises fullscreen entry, recreation and Back exit. Physical-device PiP and system-bar behavior still require validation.

@@ -25,6 +25,56 @@ class PlayerActivityRuntimeTest {
         return null
     }
 
+    private fun findButton(view: View, label: String): android.widget.Button? {
+        if (view is android.widget.Button && view.text.toString() == label) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) {
+            findButton(view.getChildAt(i), label)?.let { return it }
+        }
+        return null
+    }
+
+    @Test fun fullscreenSurvivesRecreationAndBackExits() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val directory = File(context.cacheDir, "player-runtime/fullscreen").apply { mkdirs() }
+        val video = File(directory, "fixture.mp4")
+        instrumentation.context.assets.open("runtime-fixture.mp4").use { input ->
+            video.outputStream().use { input.copyTo(it) }
+        }
+        val id = Int.MAX_VALUE - 280
+        val media = MediaTitle(id, "Fullscreen fixture", "ANIME", "", "", "", "", 1, 0)
+        val prefs = MediaPreferences(context)
+        prefs.set(id, false, "ja", 0)
+        prefs.remember(id, 1, Uri.fromFile(video).toString(), 0L)
+        val intent = Intent(context, PlayerActivity::class.java)
+            .putExtra("media", media.json().toString()).putExtra("episode", 1)
+            .putStringArrayListExtra("urls", arrayListOf(Uri.fromFile(video).toString()))
+        try {
+            ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+                scenario.onActivity { activity ->
+                    assertTrue(checkNotNull(findButton(activity.window.decorView, "Fullscreen")).performClick())
+                    assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.requestedOrientation)
+                    assertNotNull(findButton(activity.window.decorView, "Exit fullscreen"))
+                }
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.requestedOrientation)
+                    assertNotNull(findButton(activity.window.decorView, "Exit fullscreen"))
+                    activity.onBackPressed()
+                    assertFalse(activity.isFinishing)
+                    assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, activity.requestedOrientation)
+                    assertNotNull(findButton(activity.window.decorView, "Fullscreen"))
+                }
+                scenario.onActivity { activity ->
+                    assertNotNull(findPlayer(activity.window.decorView)?.player)
+                }
+            }
+        } finally {
+            Library(context).remove(id)
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun fallbackPlaybackAndLifecycle() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
