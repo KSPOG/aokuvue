@@ -24,4 +24,8 @@ class MediaPreferences(context: Context) {
     fun rememberPage(id: Int, chapter: Int, source: String, page: Int) {
         prefs.edit().putString("reader_source_${id}_$chapter", source).putInt("reader_page_${id}_$chapter", page).apply()
     }
+    fun providerPage(id: Int, source: String): Int = prefs.getInt("provider_page_" + id + "_" + source, 0)
+    fun rememberProviderPage(id: Int, source: String, page: Int) {
+        prefs.edit().putInt("provider_page_" + id + "_" + source, page).apply()
+    }
 }
