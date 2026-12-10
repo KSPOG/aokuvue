@@ -40,6 +40,8 @@ jobs:
           mkdir -p android/app/src/androidTest/assets/{hls,dash}
           ffmpeg -hide_banner -loglevel error -y -i android/app/src/androidTest/assets/runtime-fixture.mp4 -c copy -hls_time 1 -hls_list_size 0 -hls_playlist_type vod android/app/src/androidTest/assets/hls/index.m3u8
           ffmpeg -hide_banner -loglevel error -y -i android/app/src/androidTest/assets/runtime-fixture.mp4 -c copy -f dash -seg_duration 1 android/app/src/androidTest/assets/dash/index.mpd
+          printf '1\n00:00:00,000 --> 00:00:02,800\nAokuvue runtime subtitle\n' > android/app/src/androidTest/assets/runtime-subtitle.srt
+          ffmpeg -hide_banner -loglevel error -y -i android/app/src/androidTest/assets/runtime-fixture.mp4 -i android/app/src/androidTest/assets/runtime-subtitle.srt -map 0:v -map 1:s -c:v copy -c:s mov_text -metadata:s:s:0 language=eng android/app/src/androidTest/assets/runtime-subtitled.mp4
       - name: Build debug APK and instrumentation tests
         working-directory: android
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
