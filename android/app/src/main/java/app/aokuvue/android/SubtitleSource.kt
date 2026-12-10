@@ -7,11 +7,14 @@ import java.util.Locale
 object SubtitleSource {
     fun mime(url: String): String? {
         if (!EpisodeCatalog.validHttps(url)) return null
-        val path = runCatching { URI(url).path.lowercase(Locale.ROOT) }.getOrNull() ?: return null
+        return mimeForPath(runCatching { URI(url).path }.getOrNull() ?: return null)
+    }
+    internal fun mimeForPath(path: String): String? {
+        val lower = path.lowercase(Locale.ROOT)
         return when {
-            path.endsWith(".vtt") -> "text/vtt"
-            path.endsWith(".srt") -> "application/x-subrip"
-            path.endsWith(".ttml") -> "application/ttml+xml"
+            lower.endsWith(".vtt") -> "text/vtt"
+            lower.endsWith(".srt") -> "application/x-subrip"
+            lower.endsWith(".ttml") -> "application/ttml+xml"
             else -> null
         }
     }

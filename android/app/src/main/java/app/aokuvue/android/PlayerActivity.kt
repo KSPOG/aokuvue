@@ -123,7 +123,7 @@ class PlayerActivity : Activity() {
         root.addView(playerView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         savedInstanceState?.getBundle("externalSubtitles")?.let { bundle ->
-            bundle.keySet().forEach { key -> key.toIntOrNull()?.let { index -> bundle.getString(key)?.let { url -> if (SubtitleSource.mime(url) != null) externalSubtitles[index] = url } } }
+            bundle.keySet().forEach { key -> key.toIntOrNull()?.let { index -> bundle.getString(key)?.let { url -> if (subtitleMime(url) != null) externalSubtitles[index] = url } } }
         }
         updateStatus()
     }
@@ -139,6 +139,13 @@ class PlayerActivity : Activity() {
             val directory = java.io.File(cacheDir, "player-runtime").canonicalFile
             file.path.startsWith(directory.path + java.io.File.separator) && file.isFile
         }.getOrDefault(false)
+    }
+
+    private fun subtitleMime(url: String): String? {
+        SubtitleSource.mime(url)?.let { return it }
+        // Same debug-only canonical cache restriction used for synthetic video fixtures.
+        if (!url.startsWith("file:") || !valid(url)) return null
+        return SubtitleSource.mimeForPath(Uri.parse(url).path.orEmpty())
     }
 
     private fun updateStatus() {
@@ -219,7 +226,7 @@ class PlayerActivity : Activity() {
             }
         }.toMutableList()
         externalSubtitles[index]?.let { subtitle ->
-            SubtitleSource.mime(subtitle)?.let { mime ->
+            subtitleMime(subtitle)?.let { mime ->
                 tracks.add(MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle))
                     .setMimeType(mime).setLabel("External subtitle").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build())
             }
@@ -308,12 +315,13 @@ class PlayerActivity : Activity() {
             val position = p.currentPosition.coerceAtLeast(0L)
             val playing = p.playWhenReady
             if (url == null) externalSubtitles.remove(index) else externalSubtitles[index] = url
-            p.replaceMediaItem(index, buildItem(index, urls[index]))
-            p.seekTo(index, position)
+            // Recreate media sources: replacing an item with the same video URI can retain its existing source.
+            p.setMediaItems(urls.mapIndexed { itemIndex, video -> buildItem(itemIndex, video) }, index, position)
             if (url != null) {
                 settings.setSubtitles(media.id, true, null)
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                    .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setPreferredTextLanguage(null).build()
             }
             p.prepare()
             p.playWhenReady = playing
@@ -321,7 +329,7 @@ class PlayerActivity : Activity() {
         AlertDialog.Builder(this).setTitle("External subtitle for this episode").setView(field)
             .setPositiveButton("Attach") { _, _ ->
                 val url = field.text.toString().trim()
-                if (SubtitleSource.mime(url) == null) Toast.makeText(this, "Use a valid HTTPS subtitle URL.", Toast.LENGTH_LONG).show()
+                if (subtitleMime(url) == null) Toast.makeText(this, "Use a valid HTTPS subtitle URL.", Toast.LENGTH_LONG).show()
                 else applySubtitle(url)
             }.setNeutralButton("Remove") { _, _ -> applySubtitle(null) }
             .setNegativeButton("Cancel", null).show()
