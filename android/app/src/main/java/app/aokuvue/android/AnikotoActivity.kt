@@ -103,7 +103,10 @@ class AnikotoActivity : Activity() {
             list.addView(button("Back to servers") { servers(series, episode) })
             if (ProviderPlayback.isDirect(url)) {
                 list.addView(button("Play native stream") {
-                    ProviderPlayback(this).remember(media.id, series, server.name, server.language)
+                    ProviderPlayback(this).apply {
+                        remember(media.id, series, server.name, server.language)
+                        rememberStream(media.id, episode.number, url)
+                    }
                     startActivity(Intent(this, PlayerActivity::class.java).putExtra("media", media.json().toString())
                         .putExtra("episode", episode.number).putExtra("anikoto", true).putExtra("resumeNow", true)
                         .putStringArrayListExtra("urls", arrayListOf(url)))
