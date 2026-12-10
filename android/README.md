@@ -47,3 +47,12 @@ Opt-in completion progress is persisted in an account-scoped outbox before uploa
 
 ## 0.12.0 bundled provider browser
 Anime details include Browse Anikoto episodes. Search by title, confirm the exact series/season, choose an episode and server. Direct HTTPS MP4/HLS/DASH links can open in the native player. Provider player pages are opened externally; encrypted player responses and automatic expired stream recovery are not implemented. Catalog and server parsers have offline regression fixtures. Live availability and rights to stream content must be verified separately.
+
+
+## 0.17.0 release and runtime validation
+
+The Android Runtime Smoke workflow installs the debug APK on an API 35 emulator and checks launch, navigation, settings, foreground return and crash logs. It does not assert live provider playback. Diagnostics are uploaded on success or failure.
+
+For signed releases, create and securely back up a dedicated Android release keystore. Configure repository Actions secrets ANDROID_KEYSTORE_BASE64 (base64 of the keystore bytes), ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Never commit the keystore or passwords. Use the Android Release workflow on main; publish=false builds a signed artifact and SHA256 checksum; publish=true additionally creates an android-vVERSION GitHub prerelease. Verify the signing certificate fingerprint against your trusted key. Keep the same signing key for future updates. Debug-signed previews cannot normally be updated in place by production-signed APKs; uninstalling may erase local data. No production key or secrets are provisioned by this change.
+
+Live embedded provider playback, full sync and physical-device validation are still outstanding.
