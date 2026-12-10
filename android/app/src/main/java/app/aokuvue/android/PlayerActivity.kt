@@ -24,6 +24,11 @@ class PlayerActivity : Activity() {
     private var urls = emptyList<String>()
     private var current = 0
     private var fullscreen = false
+    private val resolver = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var resolutionGeneration = 0
+    private var resolving = false
+    private val recoveryAttempts = mutableSetOf<Int>()
+    private val advancedEpisodes = mutableSetOf<Int>()
     private val checkpoint = android.os.Handler(android.os.Looper.getMainLooper())
     private val saveTask = object : Runnable {
         override fun run() {
@@ -44,7 +49,7 @@ class PlayerActivity : Activity() {
         val raw = intent.getStringExtra("media") ?: return finish()
         media = runCatching { MediaTitle.fromSaved(org.json.JSONObject(raw)) }.getOrElse { return finish() }
         episode = intent.getIntExtra("episode", 1).coerceAtLeast(1)
-        urls = intent.getStringArrayListExtra("urls")?.filter { valid(it) }.orEmpty()
+        urls = (savedInstanceState?.getStringArrayList("resolvedUrls") ?: intent.getStringArrayListExtra("urls"))?.filter { valid(it) }.orEmpty()
         if (urls.isEmpty()) return finish()
         val plan = runCatching { org.json.JSONArray(intent.getStringExtra("fallbackPlan") ?: "[]") }.getOrElse { org.json.JSONArray() }
         for (i in 0 until minOf(plan.length(), urls.size)) {
@@ -107,7 +112,11 @@ class PlayerActivity : Activity() {
                 updateStatus()
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) completed(current)
+                if (state == Player.STATE_ENDED) {
+                    completed(current)
+                    val number = episode + current
+                    if (settings.autoplay(media.id) && (media.count <= 0 || number < media.count) && advancedEpisodes.add(number)) resolveProvider(p, true)
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 val alternates = fallbackUrls[current]
@@ -123,6 +132,8 @@ class PlayerActivity : Activity() {
                     p.seekTo(current, resume)
                     p.prepare()
                     status.text = "Trying alternate server…"
+                } else if (!resolving && recoveryAttempts.add(episode + current) && resolveProvider(p, false)) {
+                    // A fresh direct stream is being requested.
                 } else {
                     status.text = "Playback failed: " + error.errorCodeName + ". Check the source or retry."
                 }
@@ -131,6 +142,51 @@ class PlayerActivity : Activity() {
         p.prepare()
         p.playWhenReady = intent.getBooleanExtra("resumeNow", false) || settings.autoplay(media.id)
         checkpoint.postDelayed(saveTask, 15000)
+    }
+
+    private fun resolveProvider(p: ExoPlayer, next: Boolean): Boolean {
+        if (!intent.getBooleanExtra("anikoto", false) || resolving) return false
+        val provider = ProviderPlayback(this)
+        val match = provider.match(media.id) ?: return false
+        val index = current
+        val number = episode + index + (if (next) 1 else 0)
+        val resume = if (next) 0L else p.currentPosition.coerceAtLeast(0L)
+        val excluded = if (next) emptySet() else setOf(urls[index])
+        val token = ++resolutionGeneration
+        resolving = true
+        status.text = if (next) "Loading next episode…" else "Refreshing stream…"
+        resolver.execute {
+            val result = runCatching { provider.resolve(match, number, excluded) }
+            runOnUiThread {
+                if (token != resolutionGeneration || player !== p) return@runOnUiThread
+                resolving = false
+                result.onSuccess { url ->
+                    provider.rememberStream(media.id, number, url)
+                    val item = MediaItem.Builder().setUri(url).apply {
+                        if (Uri.parse(url).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
+                        if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
+                    }.build()
+                    if (next) {
+                        urls = urls + url
+                        p.addMediaItem(item)
+                        p.seekTo(urls.lastIndex, 0L)
+                    } else {
+                        urls = urls.toMutableList().apply { set(index, url) }
+                        p.replaceMediaItem(index, item)
+                        p.seekTo(index, resume)
+                        settings.remember(media.id, number, url, resume)
+                    }
+                    p.prepare()
+                    p.play()
+                }.onFailure { status.text = it.message ?: "Provider unavailable" }
+            }
+        }
+        return true
+    }
+
+    override fun onDestroy() {
+        resolver.shutdownNow()
+        super.onDestroy()
     }
 
     private fun completed(index: Int) {
@@ -152,10 +208,13 @@ class PlayerActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("current", current)
+        outState.putStringArrayList("resolvedUrls", ArrayList(urls))
         super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
+        resolutionGeneration++
+        resolving = false
         checkpoint.removeCallbacks(saveTask)
         player?.let {
             savePosition(it)

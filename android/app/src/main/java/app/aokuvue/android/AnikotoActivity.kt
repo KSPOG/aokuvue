@@ -33,7 +33,8 @@ class AnikotoActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        search(media.title)
+        val match = ProviderPlayback(this).match(media.id)
+        if (match != null) episodes(match.series) else search(media.title)
     }
     private fun label(value: String) = TextView(this).apply {
         text = value
@@ -75,13 +76,13 @@ class AnikotoActivity : Activity() {
         list.addView(label("Confirm the correct series and season."))
         if (titles.isEmpty()) list.addView(label("No matching titles."))
         titles.sortedByDescending { it.title.equals(media.title, true) }.forEach { series ->
-            list.addView(button(series.title) { episodes(series) })
+            list.addView(button(series.title) { ProviderPlayback(this).remember(media.id, series); episodes(series) })
         }
     }
     private fun searchAgain(query: String) { search(query) }
     private fun episodes(series: AnikotoSource.Series) {
         load("Loading episodes…", { source.episodes(series) }, { episodes(series) }) { items ->
-            list.addView(button("Change series") { search(media.title) })
+            list.addView(button("Change series") { ProviderPlayback(this).clear(media.id); search(media.title) })
             val filtered = items.filter { media.count <= 0 || it.number <= media.count }
             if (filtered.isEmpty()) list.addView(label("No matching numbered episodes."))
             filtered.forEach { episode -> list.addView(button("Episode " + episode.number) { servers(series, episode) }) }
@@ -100,11 +101,15 @@ class AnikotoActivity : Activity() {
     private fun resolve(series: AnikotoSource.Series, episode: AnikotoSource.Episode, server: AnikotoSource.Server) {
         load("Resolving selected server…", { source.resolve(series, server) }, { resolve(series, episode, server) }) { url ->
             list.addView(button("Back to servers") { servers(series, episode) })
-            val path = Uri.parse(url).path.orEmpty()
-            if (listOf(".m3u8", ".mp4", ".mpd").any { path.endsWith(it, true) }) {
+            if (ProviderPlayback.isDirect(url)) {
                 list.addView(button("Play native stream") {
+                    ProviderPlayback(this).apply {
+                        remember(media.id, series, server.name, server.language)
+                        rememberStream(media.id, episode.number, url)
+                    }
                     startActivity(Intent(this, PlayerActivity::class.java).putExtra("media", media.json().toString())
-                        .putExtra("episode", episode.number).putStringArrayListExtra("urls", arrayListOf(url)))
+                        .putExtra("episode", episode.number).putExtra("anikoto", true).putExtra("resumeNow", true)
+                        .putStringArrayListExtra("urls", arrayListOf(url)))
                 })
             } else {
                 list.addView(label("This server returned a player page, not a direct media stream. Native playback is unavailable for this response."))
