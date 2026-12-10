@@ -1,4 +1,4 @@
-# Aokuvue Android 0.5.0 native manga preview
+# Aokuvue Android 0.6.0 episode preview
 
 Native Android app, separate from the JavaFX Windows application.
 
@@ -26,3 +26,12 @@ Title details now offer Find providers and episodes. AniList-linked HTTPS provid
 
 ## MangaDex native reader
 Select a manga, choose Browse MangaDex chapters, confirm the matching edition, and select an English chapter. The app resolves hosted page URLs through MangaDex At-Home and opens the native reader. External-only chapters are excluded. Reader positions are keyed by chapter UUID; fractional and unnumbered chapters do not update integer AniList-style chapter counts. Access depends on provider availability and chapter permissions. Automatic anime stream resolution is still outstanding.
+
+## Native episode catalog contract
+Select Browse native episodes in anime details and enter an authorized HTTPS JSON endpoint. Aokuvue appends the anilistId query parameter. The response must match the exact AniList season ID and contain episode numbers and stream variants. Example (illustrative, not a live endpoint):
+
+```json
+{"anilistId":123,"episodes":[{"number":1,"variants":[{"url":"https://example.com/episode1.m3u8","server":"Primary","language":"ja","height":720}]}]}
+```
+
+Language codes ja/en and maximum height preferences influence variant ordering. The user confirms the first variant. Autoplay builds a contiguous same-language playlist up to 100 episodes. The initial episode may retry alternate same-language URLs after an error. There is no bundled working anime catalog endpoint yet; official provider websites and direct-link playback remain available. No DRM or authentication bypass is implemented. Device validation must include wrong-ID rejection, missing episodes, variant ordering, initial server fallback and resume.

@@ -7,6 +7,7 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity android:name=".EpisodesActivity" android:exported="false" />
         <activity android:name=".SourcesActivity" android:exported="false" />
         <activity android:name=".MangaSourcesActivity" android:exported="false" />
         <activity android:name=".ReaderActivity" android:exported="false" />
