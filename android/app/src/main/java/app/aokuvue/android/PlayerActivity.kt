@@ -30,6 +30,7 @@ class PlayerActivity : Activity() {
     private val externalSubtitles = mutableMapOf<Int, String>()
     private val metadata = mutableMapOf<Int, PlaybackMetadata>()
     private var fullscreen = false
+    private lateinit var fullscreenButton: Button
     private var playbackSpeed = 1f
     private var resumeOnStart = true
     private var resumePosition: Long? = null
@@ -96,13 +97,15 @@ class PlayerActivity : Activity() {
         playbackSpeed = savedInstanceState?.getFloat("speed") ?: settings.speed(media.id)
         resumeOnStart = savedInstanceState?.getBoolean("playing") ?: (intent.getBooleanExtra("resumeNow", false) || settings.autoplay(media.id))
         resumePosition = savedInstanceState?.getLong("position")
+        fullscreen = savedInstanceState?.getBoolean("fullscreen") ?: false
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         toolbar = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(LinearLayout(this@PlayerActivity).apply {
-            addView(Button(this@PlayerActivity).apply { text = "Back"; setOnClickListener { finish() } })
-            addView(Button(this@PlayerActivity).apply { text = "Fullscreen"; setOnClickListener { toggleFullscreen() } })
+            addView(Button(this@PlayerActivity).apply { text = "Back"; setOnClickListener { onBackPressed() } })
+            fullscreenButton = Button(this@PlayerActivity).apply { text = "Fullscreen"; setOnClickListener { toggleFullscreen() } }
+            addView(fullscreenButton)
             addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> recoveryAttempts.remove(episode + current); attemptedStreams.remove(current); advancedEpisodes.remove(episode + current); p.prepare(); p.play() } } })
             addView(Button(this@PlayerActivity).apply { text = "Audio"; setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) } })
             addView(Button(this@PlayerActivity).apply { text = "Subtitles"; setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) } })
@@ -122,6 +125,7 @@ class PlayerActivity : Activity() {
         playerView = PlayerView(this).apply { useController = true }
         root.addView(playerView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        applyFullscreen()
         savedInstanceState?.getBundle("externalSubtitles")?.let { bundle ->
             bundle.keySet().forEach { key -> key.toIntOrNull()?.let { index -> bundle.getString(key)?.let { url -> if (subtitleMime(url) != null) externalSubtitles[index] = url } } }
         }
@@ -349,6 +353,7 @@ class PlayerActivity : Activity() {
         status.visibility = toolbar.visibility
         playerView.useController = !inPictureInPictureMode
         if (inPictureInPictureMode) playerView.hideController()
+        else applyFullscreen()
     }
 
     private fun chooseTrack(type: Int) {
@@ -479,14 +484,56 @@ class PlayerActivity : Activity() {
 
     private fun toggleFullscreen() {
         fullscreen = !fullscreen
-        requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = if (fullscreen) 5894 else 0
+        applyFullscreen()
+    }
+
+    private fun applyFullscreen() {
+        if (!::fullscreenButton.isInitialized || isInPictureInPictureMode) return
+        fullscreenButton.text = if (fullscreen) "Exit fullscreen" else "Fullscreen"
+        val orientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (requestedOrientation != orientation) requestedOrientation = orientation
+        applySystemBars()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applySystemBars() {
+        if (isInPictureInPictureMode) return
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let { controller ->
+                val bars = android.view.WindowInsets.Type.systemBars()
+                if (fullscreen) {
+                    controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(bars)
+                } else {
+                    controller.show(bars)
+                }
+            }
+        } else {
+            window.decorView.systemUiVisibility = if (fullscreen)
+                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            else 0
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::fullscreenButton.isInitialized) applySystemBars()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (fullscreen && !isInPictureInPictureMode) {
+            fullscreen = false
+            applyFullscreen()
+        } else super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBundle("externalSubtitles", Bundle().apply { externalSubtitles.forEach { (index, url) -> putString(index.toString(), url) } })
         outState.putString("playbackMetadata", org.json.JSONArray().apply { urls.indices.forEach { put(metadata[it]?.json() ?: org.json.JSONObject()) } }.toString())
+        outState.putBoolean("fullscreen", fullscreen)
         outState.putFloat("speed", playbackSpeed)
         outState.putBoolean("playing", player?.playWhenReady ?: resumeOnStart)
         outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
