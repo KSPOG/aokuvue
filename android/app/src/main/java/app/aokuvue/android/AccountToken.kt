@@ -29,7 +29,7 @@ class AccountToken(context: Context) {
         val encoded = Base64.encodeToString(cipher.doFinal(token.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
         val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
         check(prefs.edit().putString("ciphertext", encoded).putString("iv", iv)
-            .putInt("userId", userId).putBoolean("autoSync", false).commit()) { "Could not save account" }
+            .putInt("userId", userId).putBoolean("autoSync", false).putBoolean("autoImport", false).remove("lastImport").commit()) { "Could not save account" }
     }
     fun read(): String? = runCatching {
         val encrypted = prefs.getString("ciphertext", null) ?: return null
@@ -41,6 +41,10 @@ class AccountToken(context: Context) {
     fun userId() = prefs.getInt("userId", 0)
     fun autoSync() = prefs.getBoolean("autoSync", false)
     fun setAutoSync(value: Boolean) { prefs.edit().putBoolean("autoSync", value).apply() }
+    fun autoImport() = prefs.getBoolean("autoImport", false)
+    fun setAutoImport(value: Boolean) { prefs.edit().putBoolean("autoImport", value).apply() }
+    fun lastImport() = prefs.getLong("lastImport", 0L)
+    fun markImport(time: Long) { prefs.edit().putLong("lastImport", time).apply() }
     fun clear() {
         prefs.edit().clear().commit()
         runCatching { store().deleteEntry(alias) }
