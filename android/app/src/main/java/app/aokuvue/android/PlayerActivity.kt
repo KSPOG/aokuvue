@@ -24,6 +24,7 @@ class PlayerActivity : Activity() {
     private var urls = emptyList<String>()
     private var current = 0
     private var fullscreen = false
+    private val fallbackUrls = ArrayDeque<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,6 +33,7 @@ class PlayerActivity : Activity() {
         episode = intent.getIntExtra("episode", 1).coerceAtLeast(1)
         urls = intent.getStringArrayListExtra("urls")?.filter { valid(it) }.orEmpty()
         if (urls.isEmpty()) return finish()
+        fallbackUrls.addAll(intent.getStringArrayListExtra("fallbackUrls")?.filter { valid(it) }.orEmpty())
         current = savedInstanceState?.getInt("current")?.coerceIn(0, urls.lastIndex) ?: 0
         settings = MediaPreferences(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -90,7 +92,21 @@ class PlayerActivity : Activity() {
                 if (state == Player.STATE_ENDED) completed(current)
             }
             override fun onPlayerError(error: PlaybackException) {
-                status.text = "Playback failed: " + error.errorCodeName + ". Check the source or retry."
+                if (current == 0 && fallbackUrls.isNotEmpty()) {
+                    val alternate = fallbackUrls.removeFirst()
+                    val resume = p.currentPosition.coerceAtLeast(0L)
+                    urls = urls.toMutableList().apply { set(0, alternate) }
+                    val item = MediaItem.Builder().setUri(alternate).apply {
+                        if (Uri.parse(alternate).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
+                        if (Uri.parse(alternate).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
+                    }.build()
+                    p.replaceMediaItem(0, item)
+                    p.seekTo(0, resume)
+                    p.prepare()
+                    status.text = "Trying alternate server…"
+                } else {
+                    status.text = "Playback failed: " + error.errorCodeName + ". Check the source or retry."
+                }
             }
         })
         p.prepare()
