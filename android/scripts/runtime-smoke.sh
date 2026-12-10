@@ -38,7 +38,31 @@ import sys, xml.etree.ElementTree as ET
 assert any(n.get("text") == sys.argv[2] for n in ET.parse(sys.argv[1]).iter("node")), "Missing label: "+sys.argv[2]
 PY
 }
-sleep 3
+# Emulator launcher can show an unrelated ANR dialog during boot.
+# Dismiss only an explicitly identified Pixel Launcher ANR, never an app ANR.
+wait_for_main() {
+  for attempt in $(seq 1 12); do
+    dump_ui
+    if python3 - "$OUT/ui.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).iter("node"))
+sys.exit(0 if any(n.get("text") == "AOKUVUE" and n.get("package") == "app.aokuvue.android" for n in nodes) else 1)
+PY
+    then return 0; fi
+    if python3 - "$OUT/ui.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse(sys.argv[1]).iter("node"))
+sys.exit(0 if any(n.get("package") == "android" and n.get("text") == "Pixel Launcher isn't responding" for n in nodes) else 1)
+PY
+    then
+      tap_label "Close app"
+      adb shell am start -W -n "$PACKAGE/.MainActivity" >> "$OUT/launch.txt"
+    fi
+    sleep 2
+  done
+  assert_label AOKUVUE
+}
+wait_for_main
 assert_label AOKUVUE
 assert_label "● AniList"
 assert_label "● Anikoto"
@@ -58,6 +82,7 @@ adb shell input keyevent 4
 tap_label Anime
 adb shell input keyevent 3
 adb shell am start -W -n "$PACKAGE/.MainActivity"
+wait_for_main
 assert_label AOKUVUE
 adb shell pidof "$PACKAGE"
 adb logcat -d -s AndroidRuntime:E > "$OUT/runtime-errors.txt"
