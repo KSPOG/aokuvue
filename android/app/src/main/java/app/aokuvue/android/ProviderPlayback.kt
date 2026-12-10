@@ -18,6 +18,16 @@ class ProviderPlayback(context: Context) {
         prefs.edit().putString("url_" + id, series.url).putString("title_" + id, series.title)
             .putString("server_" + id, server).putString("language_" + id, language).apply()
     }
+    fun rememberStream(id: Int, number: Int, url: String) {
+        val series = match(id)?.series?.url ?: return
+        prefs.edit().putString("stream_" + id + "_" + number, url)
+            .putString("stream_series_" + id + "_" + number, series).apply()
+    }
+    fun ownsStream(id: Int, number: Int, url: String): Boolean {
+        val series = match(id)?.series?.url ?: return false
+        return prefs.getString("stream_" + id + "_" + number, null) == url &&
+            prefs.getString("stream_series_" + id + "_" + number, null) == series
+    }
     fun clear(id: Int) {
         prefs.edit().remove("url_" + id).remove("title_" + id).remove("server_" + id).remove("language_" + id).apply()
     }
