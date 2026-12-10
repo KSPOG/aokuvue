@@ -138,7 +138,10 @@ if (-not (Test-Path -LiteralPath $gradleBat -PathType Leaf)) {
     Remove-Item -LiteralPath $gradleDir -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "Extracting Gradle $version..." -ForegroundColor Cyan
     try {
-        Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        # The verified ZIP is extracted into a clean directory. The two-argument
+        # overload is supported by Windows PowerShell 5.1 and PowerShell 7.
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $tools)
     } catch {
         Remove-Item -LiteralPath $gradleDir -Recurse -Force -ErrorAction SilentlyContinue
         throw "Gradle extraction failed: $($_.Exception.Message)"
