@@ -3,8 +3,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:label="Aokuvue"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:label="@string/app_name"
+        android:icon="@drawable/ic_aokuvue"
+        android:theme="@style/Theme.Aokuvue"
         android:usesCleartextTraffic="false">
         <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".AccountActivity" android:exported="false" />
