@@ -49,7 +49,7 @@ class PlayerActivity : Activity() {
         val raw = intent.getStringExtra("media") ?: return finish()
         media = runCatching { MediaTitle.fromSaved(org.json.JSONObject(raw)) }.getOrElse { return finish() }
         episode = intent.getIntExtra("episode", 1).coerceAtLeast(1)
-        urls = intent.getStringArrayListExtra("urls")?.filter { valid(it) }.orEmpty()
+        urls = (savedInstanceState?.getStringArrayList("resolvedUrls") ?: intent.getStringArrayListExtra("urls"))?.filter { valid(it) }.orEmpty()
         if (urls.isEmpty()) return finish()
         val plan = runCatching { org.json.JSONArray(intent.getStringExtra("fallbackPlan") ?: "[]") }.getOrElse { org.json.JSONArray() }
         for (i in 0 until minOf(plan.length(), urls.size)) {
@@ -149,7 +149,7 @@ class PlayerActivity : Activity() {
         val provider = ProviderPlayback(this)
         val match = provider.match(media.id) ?: return false
         val index = current
-        val number = episode + index + if (next) 1 else 0
+        val number = episode + index + (if (next) 1 else 0)
         val resume = if (next) 0L else p.currentPosition.coerceAtLeast(0L)
         val excluded = if (next) emptySet() else setOf(urls[index])
         val token = ++resolutionGeneration
@@ -161,6 +161,7 @@ class PlayerActivity : Activity() {
                 if (token != resolutionGeneration || player !== p) return@runOnUiThread
                 resolving = false
                 result.onSuccess { url ->
+                    provider.rememberStream(media.id, number, url)
                     val item = MediaItem.Builder().setUri(url).apply {
                         if (Uri.parse(url).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
                         if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
@@ -207,6 +208,7 @@ class PlayerActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("current", current)
+        outState.putStringArrayList("resolvedUrls", ArrayList(urls))
         super.onSaveInstanceState(outState)
     }
 
