@@ -172,6 +172,15 @@ class PlayerActivityRuntimeTest {
                     player.pause()
                 }
                 await("Seek did not complete") { it.playbackState == Player.STATE_READY && it.currentPosition >= 900L }
+                scenario.onActivity { activity ->
+                    val report = activity.diagnostics()
+                    assertEquals("Ready / paused", report.state)
+                    assertTrue(report.positionMs >= 900L)
+                    assertTrue(report.width > 0 && report.height > 0)
+                    assertNotNull(report.errorCode)
+                    assertFalse(report.summary().contains(valid.absolutePath))
+                    assertNotNull(findButton(activity.window.decorView, "Options"))
+                }
                 scenario.moveToState(Lifecycle.State.CREATED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 await("Player did not restore paused position") { it.playbackState == Player.STATE_READY && !it.playWhenReady && it.currentPosition >= 900L }

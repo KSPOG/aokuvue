@@ -21,6 +21,7 @@ class PlayerActivity : Activity() {
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
     private lateinit var status: TextView
+    private var lastPlaybackError: String? = null
     private lateinit var settings: MediaPreferences
     private lateinit var media: MediaTitle
     private var episode = 1
@@ -111,20 +112,19 @@ class PlayerActivity : Activity() {
             fullscreenButton = Button(this@PlayerActivity).apply { text = "Fullscreen"; setOnClickListener { toggleFullscreen() } }
             addView(fullscreenButton)
             addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> if (resolving) return@let; recoveryAttempts.reset(episode + current); attemptedStreams.remove(current); advancedEpisodes.remove(episode + current); p.prepare(); p.play() } } })
-            addView(Button(this@PlayerActivity).apply { text = "Audio"; setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) } })
-            addView(Button(this@PlayerActivity).apply { text = "Subtitles"; setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) } })
-            addView(Button(this@PlayerActivity).apply { text = "Quality"; setOnClickListener { chooseQuality() } })
-            addView(Button(this@PlayerActivity).apply { text = "Speed"; setOnClickListener { chooseSpeed() } })
-            if (intent.getBooleanExtra("anikoto", false)) addView(Button(this@PlayerActivity).apply { text = "Sub/Dub"; setOnClickListener { chooseProviderLanguage() } })
-            addView(Button(this@PlayerActivity).apply { text = "Auto skip"; setOnClickListener { configureAutoSkip() } })
-            addView(Button(this@PlayerActivity).apply { text = "Skip intro"; setOnClickListener { skipMarker(true) } })
-            addView(Button(this@PlayerActivity).apply { text = "Skip outro"; setOnClickListener { skipMarker(false) } })
-            addView(Button(this@PlayerActivity).apply { text = "Add subtitle"; setOnClickListener { addSubtitle() } })
             if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) addView(Button(this@PlayerActivity).apply { text = "PiP"; setOnClickListener { enterMiniPlayer() } })
+            addView(Button(this@PlayerActivity).apply { text = "Options"; setOnClickListener { showOptions() } })
+            /* Advanced actions are grouped in the options dialog. */
             })
         }
         root.addView(toolbar)
-        status = TextView(this).apply { setTextColor(Color.WHITE) }
+        status = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            val inset = (8 * resources.displayMetrics.density).toInt()
+            setPadding(inset, inset, inset, inset)
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         root.addView(status)
         playerView = PlayerView(this).apply { useController = true }
         root.addView(playerView, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -134,6 +134,51 @@ class PlayerActivity : Activity() {
             bundle.keySet().forEach { key -> key.toIntOrNull()?.let { index -> bundle.getString(key)?.let { url -> if (subtitleMime(url) != null) externalSubtitles[index] = url } } }
         }
         updateStatus()
+    }
+
+    private fun showOptions() {
+        val actions = mutableListOf<Pair<String, () -> Unit>>(
+            "Audio tracks" to { chooseTrack(C.TRACK_TYPE_AUDIO) },
+            "Subtitles" to { chooseTrack(C.TRACK_TYPE_TEXT) },
+            "Quality" to { chooseQuality() },
+            "Playback speed" to { chooseSpeed() },
+            "Automatic skipping" to { configureAutoSkip() },
+            "Skip intro" to { skipMarker(true) },
+            "Skip outro" to { skipMarker(false) },
+            "Add external subtitle" to { addSubtitle(); Unit },
+            "Playback diagnostics" to { showDiagnostics() }
+        )
+        if (intent.getBooleanExtra("anikoto", false)) actions.add(0, "Provider Sub/Dub" to { chooseProviderLanguage() })
+        AlertDialog.Builder(this).setTitle("Playback options")
+            .setItems(actions.map { it.first }.toTypedArray()) { _, index -> actions[index].second() }
+            .setNegativeButton("Close", null).show()
+    }
+
+    internal fun diagnostics(): PlaybackDiagnostics {
+        val p = player
+        val state = when {
+            resolving -> "Resolving source"
+            p == null -> "Stopped"
+            p.playerError != null -> "Failed"
+            p.playbackState == Player.STATE_BUFFERING -> "Buffering"
+            p.playbackState == Player.STATE_ENDED -> "Ended"
+            p.isPlaying -> "Playing"
+            p.playbackState == Player.STATE_READY -> "Ready / paused"
+            else -> "Idle"
+        }
+        return PlaybackDiagnostics(state, p?.videoSize?.width ?: 0, p?.videoSize?.height ?: 0,
+            playbackSpeed, p?.currentPosition ?: -1L, p?.duration ?: -1L,
+            recoveryAttempts.snapshot()[episode + current] ?: 0,
+            fallbackUrls[current]?.size ?: 0, lastPlaybackError)
+    }
+
+    private fun showDiagnostics() {
+        val report = diagnostics().summary()
+        AlertDialog.Builder(this).setTitle("Playback diagnostics").setMessage(report)
+            .setPositiveButton("Copy") { _, _ ->
+                val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Aokuvue diagnostics", report))
+            }.setNegativeButton("Close", null).show()
     }
 
     private fun valid(value: String): Boolean {
@@ -195,6 +240,7 @@ class PlayerActivity : Activity() {
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                lastPlaybackError = error.errorCodeName
                 val failed = attemptedStreams.getOrPut(current) { mutableSetOf() }
                 failed.add(urls[current])
                 val alternates = fallbackUrls[current]
