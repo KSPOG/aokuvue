@@ -68,17 +68,29 @@ class ExternalSubtitleRuntimeTest {
                     val button = find(activity.window.decorView) { it is Button && it.text.toString() == "Add subtitle" }
                     checkNotNull(button).performClick()
                 }
-                // UiAutomation enters the path in the focused dialog without depending on view internals.
-                instrumentation.waitForIdleSync()
+                // Wait for the actual dialog input, then set its entire value atomically.
+                // Shell typing can race with IME focus and silently lose characters on CI.
                 val automation = instrumentation.uiAutomation
-                fun shell(command: String) {
-                    automation.executeShellCommand(command).use { fd ->
-                        android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+                val expected = Uri.fromFile(subtitle).toString()
+                val deadline = android.os.SystemClock.elapsedRealtime() + 10000
+                var entered = false
+                while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                    val root = automation.rootInActiveWindow
+                    val field = root?.findAccessibilityNodeInfosByText("HTTPS .vtt, .srt or .ttml URL")
+                        ?.firstOrNull { it.isEditable }
+                    if (field != null) {
+                        val args = android.os.Bundle().apply {
+                            putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, expected)
+                        }
+                        field.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                     }
+                    instrumentation.waitForIdleSync()
+                    val confirmed = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(expected)
+                        ?.any { it.isEditable && it.text?.toString() == expected } == true
+                    if (confirmed) { entered = true; break }
+                    Thread.sleep(100)
                 }
-                shell("input text " + Uri.fromFile(subtitle).toString())
-                instrumentation.waitForIdleSync()
-                // Activate the actual dialog's Attach button via accessibility.
+                assertTrue("Subtitle URL not entered exactly", entered)
                 val root = checkNotNull(automation.rootInActiveWindow)
                 val attach = root.findAccessibilityNodeInfosByText("Attach").firstOrNull {
                     it.isClickable && it.text?.toString()?.equals("Attach", true) == true
