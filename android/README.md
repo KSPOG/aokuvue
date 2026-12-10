@@ -41,3 +41,6 @@ The library now displays unfinished watch/reading activity and a chronological h
 
 ## AniList account
 Open Settings > Connect AniList account. Authorize in the system browser using the existing desktop application client ID, paste the token, and verify Viewer. Tokens are encrypted with Android Keystore AES-GCM; disconnect removes the stored token and key. Import merges non-adult anime/manga titles and keeps the larger local progress. Opt-in completion uploads preserve existing remote status and do not intentionally reduce remote progress. Upload failures retain local progress; no durable retry queue or full two-way reconciliation is included. Account import and token flow require live device validation. The bundled anime provider and production signing remain pending.
+
+## 0.9.0 progress reliability
+Opt-in completion progress is persisted in an account-scoped outbox before upload. Pending updates retry on app resume, enabling sync, or manual retry. Acknowledgements preserve newer queued progress. Disconnect clears that account's pending updates. Global playback defaults apply unless a series overrides them; use the series reset option to inherit defaults. No background scheduling while the app is closed, full two-way reconciliation, or bundled anime provider is included.
