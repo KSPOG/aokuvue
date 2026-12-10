@@ -129,7 +129,7 @@ class PlayerActivity : Activity() {
             }
         })
         p.prepare()
-        p.playWhenReady = settings.autoplay(media.id)
+        p.playWhenReady = intent.getBooleanExtra("resumeNow", false) || settings.autoplay(media.id)
         checkpoint.postDelayed(saveTask, 15000)
     }
 
