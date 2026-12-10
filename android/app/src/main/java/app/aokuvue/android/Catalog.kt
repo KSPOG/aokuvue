@@ -34,10 +34,10 @@ class Catalog {
     fun load(type: String, search: String, page: Int): CatalogPage {
         require(type == "ANIME" || type == "MANGA")
         val query = """
-            query Catalog($type: MediaType!, $search: String, $page: Int!, ${': [MediaSort]) {
-              Page(page: $page, perPage: 20) {
+            query Catalog(${'$'}type: MediaType!, ${'$'}search: String, ${'$'}page: Int!, ${': [MediaSort]) {
+              Page(page: ${'$'}page, perPage: 20) {
                 pageInfo { hasNextPage }
-                media(type: $type, search: $search, sort: $sort, isAdult: false) {
+                media(type: ${'$'}type, search: ${'$'}search, sort: ${'$'}sort, isAdult: false) {
                   id type title { english romaji native } coverImage { large }
                   description(asHtml: false) format status episodes chapters averageScore
                 }
