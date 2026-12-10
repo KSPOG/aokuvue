@@ -273,16 +273,17 @@ class PlayerActivity : Activity() {
                         if (player !== p || token != resolutionGeneration) return@runOnUiThread
                         resolving = false
                         if (index != current) return@runOnUiThread
-                        result.onSuccess { url ->
+                        result.onSuccess { resolved ->
+                            val url = resolved.url
                             val position = p.currentPosition.coerceAtLeast(0L)
                             val playing = p.playWhenReady
                             provider.remember(media.id, match.series, match.server, language)
-                            provider.rememberStream(media.id, number, url)
+                            provider.rememberStream(media.id, number, url, resolved.metadata)
                             val audio = if (language == "dub") "en" else "ja"
                             settings.set(media.id, settings.autoplay(media.id), audio, settings.height(media.id))
                             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                                 .clearOverridesOfType(C.TRACK_TYPE_AUDIO).setPreferredAudioLanguage(audio).build()
-                            metadata.remove(index)
+                            metadata[index] = resolved.metadata
                             externalSubtitles.remove(index)
                             fallbackUrls.remove(index)
                             if (index + 1 < urls.size) {
@@ -451,13 +452,15 @@ class PlayerActivity : Activity() {
                 if (token != resolutionGeneration || player !== p) return@runOnUiThread
                 resolving = false
                 if (current != index) return@runOnUiThread
-                result.onSuccess { url ->
+                result.onSuccess { resolved ->
+                    val url = resolved.url
                     provider.rememberStream(media.id, number, url)
                     if (!next) {
                         metadata.remove(index)
                         externalSubtitles.remove(index)
                         attemptedStreams.getOrPut(index) { mutableSetOf() }.add(url)
                     }
+                    metadata[if (next) urls.size else index] = resolved.metadata
                     val item = buildItem(if (next) urls.size else index, url)
                     if (next) {
                         urls = urls + url
