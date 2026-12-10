@@ -19,6 +19,8 @@ class ReaderActivity : Activity() {
     private lateinit var settings: MediaPreferences
     private lateinit var media: MediaTitle
     private var chapter = 1
+    private var chapterLabel = "1"
+    private var chapterKey = ""
     private var pages = emptyList<String>()
     private var index = 0
     private var generation = 0
@@ -28,11 +30,13 @@ class ReaderActivity : Activity() {
         super.onCreate(savedInstanceState)
         val raw = intent.getStringExtra("media") ?: return finish()
         media = runCatching { MediaTitle.fromSaved(org.json.JSONObject(raw)) }.getOrElse { return finish() }
-        chapter = intent.getIntExtra("chapter", 1).coerceAtLeast(1)
+        chapter = intent.getIntExtra("chapter", 1).coerceAtLeast(0)
+        chapterLabel = intent.getStringExtra("chapterLabel") ?: chapter.toString()
+        chapterKey = intent.getStringExtra("chapterId").orEmpty()
         pages = intent.getStringArrayListExtra("urls")?.filter { Uri.parse(it).scheme == "https" && !Uri.parse(it).host.isNullOrBlank() }.orEmpty()
         if (pages.isEmpty()) return finish()
         settings = MediaPreferences(this)
-        index = (savedInstanceState?.getInt("index") ?: settings.readerPage(media.id, chapter, pages.first())).coerceIn(0, pages.lastIndex)
+        index = (savedInstanceState?.getInt("index") ?: settings.readerPage(media.id, chapter, chapterKey.ifBlank { pages.first() })).coerceIn(0, pages.lastIndex)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         status = TextView(this).apply { setTextColor(Color.WHITE) }
         root.addView(status)
@@ -55,7 +59,7 @@ class ReaderActivity : Activity() {
         val requested = index
         previous.isEnabled = index > 0
         next.isEnabled = index < pages.lastIndex
-        status.text = "Chapter " + chapter + " • Page " + (index + 1) + "/" + pages.size + " • Loading"
+        status.text = "Chapter " + chapterLabel + " • Page " + (index + 1) + "/" + pages.size + " • Loading"
         image.setImageDrawable(null)
         worker.execute {
             val bitmap = runCatching {
@@ -87,9 +91,9 @@ class ReaderActivity : Activity() {
                 if (destroyed || generation != token) return@runOnUiThread
                 if (bitmap == null) { status.text = "Page failed to load. Tap Retry."; return@runOnUiThread }
                 image.setImageBitmap(bitmap)
-                status.text = media.title + " • Chapter " + chapter + " • Page " + (index + 1) + "/" + pages.size
-                settings.rememberPage(media.id, chapter, pages.first(), index)
-                if (index == pages.lastIndex) {
+                status.text = media.title + " • Chapter " + chapterLabel + " • Page " + (index + 1) + "/" + pages.size
+                settings.rememberPage(media.id, chapter, chapterKey.ifBlank { pages.first() }, index)
+                if (index == pages.lastIndex && chapter > 0) {
                     val library = Library(this)
                     library.save(media, maxOf(library.get(media.id)?.progress ?: 0, chapter))
                 }
