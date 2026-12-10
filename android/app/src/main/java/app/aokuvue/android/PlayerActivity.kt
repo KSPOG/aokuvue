@@ -28,6 +28,7 @@ class PlayerActivity : Activity() {
     private var current = 0
     private lateinit var toolbar: HorizontalScrollView
     private val externalSubtitles = mutableMapOf<Int, String>()
+    private val metadata = mutableMapOf<Int, PlaybackMetadata>()
     private var fullscreen = false
     private var playbackSpeed = 1f
     private var resumeOnStart = true
@@ -66,6 +67,8 @@ class PlayerActivity : Activity() {
         }
         if (!fallbackUrls.containsKey(0)) fallbackUrls[0] = ArrayDeque(intent.getStringArrayListExtra("fallbackUrls")?.filter { valid(it) }.orEmpty())
         current = savedInstanceState?.getInt("current")?.coerceIn(0, urls.lastIndex) ?: 0
+        val metadataArray = runCatching { org.json.JSONArray(savedInstanceState?.getString("playbackMetadata") ?: intent.getStringExtra("playbackMetadata") ?: "[]") }.getOrElse { org.json.JSONArray() }
+        for (i in 0 until minOf(metadataArray.length(), urls.size)) metadataArray.optJSONObject(i)?.let { metadata[i] = PlaybackMetadata.parse(it) }
         settings = MediaPreferences(this)
         playbackSpeed = savedInstanceState?.getFloat("speed") ?: settings.speed(media.id)
         resumeOnStart = savedInstanceState?.getBoolean("playing") ?: (intent.getBooleanExtra("resumeNow", false) || settings.autoplay(media.id))
@@ -82,6 +85,9 @@ class PlayerActivity : Activity() {
             addView(Button(this@PlayerActivity).apply { text = "Subtitles"; setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) } })
             addView(Button(this@PlayerActivity).apply { text = "Quality"; setOnClickListener { chooseQuality() } })
             addView(Button(this@PlayerActivity).apply { text = "Speed"; setOnClickListener { chooseSpeed() } })
+            if (intent.getBooleanExtra("anikoto", false)) addView(Button(this@PlayerActivity).apply { text = "Sub/Dub"; setOnClickListener { chooseProviderLanguage() } })
+            addView(Button(this@PlayerActivity).apply { text = "Skip intro"; setOnClickListener { skipMarker(true) } })
+            addView(Button(this@PlayerActivity).apply { text = "Skip outro"; setOnClickListener { skipMarker(false) } })
             addView(Button(this@PlayerActivity).apply { text = "Add subtitle"; setOnClickListener { addSubtitle() } })
             if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) addView(Button(this@PlayerActivity).apply { text = "PiP"; setOnClickListener { enterMiniPlayer() } })
             })
@@ -146,6 +152,7 @@ class PlayerActivity : Activity() {
                     val alternate = alternates.removeFirst()
                     val resume = p.currentPosition.coerceAtLeast(0L)
                     urls = urls.toMutableList().apply { set(current, alternate) }
+                    metadata.remove(current)
                     val item = buildItem(current, alternate)
                     p.replaceMediaItem(current, item)
                     p.seekTo(current, resume)
@@ -166,13 +173,80 @@ class PlayerActivity : Activity() {
     private fun buildItem(index: Int, url: String): MediaItem = MediaItem.Builder().setUri(url).apply {
         if (Uri.parse(url).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
         if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
+        val tracks = metadata[index]?.subtitles.orEmpty().mapNotNull { track ->
+            SubtitleSource.mime(track.url)?.let { mime ->
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(track.url)).setMimeType(mime)
+                    .setLabel(track.label).setLanguage(track.language).build()
+            }
+        }.toMutableList()
         externalSubtitles[index]?.let { subtitle ->
             SubtitleSource.mime(subtitle)?.let { mime ->
-                setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle))
-                    .setMimeType(mime).setLabel("External subtitle").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
+                tracks.add(MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle))
+                    .setMimeType(mime).setLabel("External subtitle").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build())
             }
         }
+        setSubtitleConfigurations(tracks)
     }.build()
+
+    private fun skipMarker(intro: Boolean) {
+        val p = player ?: return
+        val marker = if (intro) metadata[current]?.intro else metadata[current]?.outro
+        val target = marker?.target(p.currentPosition, p.duration)
+        if (target != null) p.seekTo(target)
+        else Toast.makeText(this, "No active skip interval for this stream.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun chooseProviderLanguage() {
+        val p = player ?: return
+        if (resolving) return
+        AlertDialog.Builder(this).setTitle("Provider audio")
+            .setItems(arrayOf("Sub", "Dub")) { _, choice ->
+                val provider = ProviderPlayback(this)
+                val match = provider.match(media.id) ?: return@setItems
+                val language = if (choice == 0) "sub" else "dub"
+                val index = current
+                val number = episode + index
+                val token = ++resolutionGeneration
+                resolving = true
+                status.text = "Finding " + language + " stream…"
+                resolver.execute {
+                    val result = runCatching { provider.resolve(match.copy(language = language), number) }
+                    runOnUiThread {
+                        if (player !== p || token != resolutionGeneration) return@runOnUiThread
+                        resolving = false
+                        if (index != current) return@runOnUiThread
+                        result.onSuccess { url ->
+                            val position = p.currentPosition.coerceAtLeast(0L)
+                            val playing = p.playWhenReady
+                            provider.remember(media.id, match.series, match.server, language)
+                            provider.rememberStream(media.id, number, url)
+                            val audio = if (language == "dub") "en" else "ja"
+                            settings.set(media.id, settings.autoplay(media.id), audio, settings.height(media.id))
+                            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO).setPreferredAudioLanguage(audio).build()
+                            metadata.remove(index)
+                            externalSubtitles.remove(index)
+                            fallbackUrls.remove(index)
+                            if (index + 1 < urls.size) {
+                                p.removeMediaItems(index + 1, urls.size)
+                                urls = urls.take(index + 1)
+                                metadata.keys.retainAll(0..index)
+                                externalSubtitles.keys.retainAll(0..index)
+                                fallbackUrls.keys.retainAll(0..index)
+                            }
+                            urls = urls.toMutableList().apply { set(index, url) }
+                            p.replaceMediaItem(index, buildItem(index, url))
+                            p.seekTo(index, position)
+                            settings.remember(media.id, number, url, position)
+                            recoveryAttempts.remove(number)
+                            p.prepare()
+                            p.playWhenReady = playing
+                            updateStatus()
+                        }.onFailure { status.text = it.message ?: "Language unavailable" }
+                    }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
 
     private fun addSubtitle() {
         val p = player ?: return
@@ -303,6 +377,7 @@ class PlayerActivity : Activity() {
                 if (current != index) return@runOnUiThread
                 result.onSuccess { url ->
                     provider.rememberStream(media.id, number, url)
+                    if (!next) metadata.remove(index)
                     val item = buildItem(if (next) urls.size else index, url)
                     if (next) {
                         urls = urls + url
@@ -346,6 +421,7 @@ class PlayerActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBundle("externalSubtitles", Bundle().apply { externalSubtitles.forEach { (index, url) -> putString(index.toString(), url) } })
+        outState.putString("playbackMetadata", org.json.JSONArray().apply { urls.indices.forEach { put(metadata[it]?.json() ?: org.json.JSONObject()) } }.toString())
         outState.putFloat("speed", playbackSpeed)
         outState.putBoolean("playing", player?.playWhenReady ?: resumeOnStart)
         outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
