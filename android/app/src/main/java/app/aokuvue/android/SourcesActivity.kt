@@ -58,6 +58,7 @@ class SourcesActivity : Activity() {
                 list.removeAllViews()
                 result.forEach { discovery ->
                     val data = discovery.result
+                    if (discovery.source == "AniList") SourceHealth(this).record(SourceHealth.Source.ANILIST, data != null)
                     if (data == null) {
                         list.addView(text(discovery.source + " • Discovery unavailable", color = Color.rgb(255, 105, 105)))
                         list.addView(text(discovery.error ?: "Unknown error"))
