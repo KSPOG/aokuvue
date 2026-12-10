@@ -68,7 +68,7 @@ assert_label "● AniList"
 assert_label "● Anikoto"
 assert_label "● MangaDex"
 tap_label "● Anikoto"
-assert_label "Refresh sources"
+assert_label "REFRESH SOURCES"
 adb shell input keyevent 4
 tap_label Library
 assert_label "Your library"
