@@ -60,6 +60,7 @@ class MangaSourcesActivity : Activity() {
             val result = runCatching(work)
             runOnUiThread {
                 if (destroyed || token != generation) return@runOnUiThread
+                SourceHealth(this).record(SourceHealth.Source.MANGADEX, result.isSuccess)
                 result.onSuccess {
                     status.text = "MangaDex • API reachable"
                     status.setTextColor(Color.rgb(104, 220, 150))
