@@ -20,6 +20,20 @@ object ProgressSync {
                 .onFailure { notifyFailure(app, "Could not queue AniList progress. Local library retained.") }
         }
     }
+    fun deleteTitle(context: Context, mediaId: Int) {
+        val app = context.applicationContext
+        val vault = AccountToken(app)
+        val account = vault.userId()
+        check(account > 0 && vault.read() != null) { "Connect AniList first" }
+        SyncQueue(app).enqueueDeletion(account, mediaId)
+        Library(app).remove(mediaId)
+        worker.execute { drain(app) }
+    }
+    fun restoreTitle(context: Context, media: MediaTitle) {
+        val account = AccountToken(context).userId()
+        if (account > 0) SyncQueue(context).restore(account, media.id)
+        Library(context).save(media)
+    }
     fun changeProgress(context: Context, media: MediaTitle, progress: Int, upload: Boolean) {
         require(progress >= 0 && (media.count <= 0 || progress <= media.count))
         val app = context.applicationContext
@@ -67,7 +81,7 @@ object ProgressSync {
             check(api.viewer().id == account) { "Account changed" }
             val remote = api.collection(account, "ANIME") + api.collection(account, "MANGA")
             check(vault.userId() == account && vault.read() == token && (force || vault.autoImport())) { "Account or sync setting changed" }
-            val count = Library(app).mergeRemote(remote, SyncQueue(app).statuses(account).associate { it.mediaId to it.status }, SyncQueue(app).manualEntries(account).associate { it.mediaId to it.progress })
+            val count = Library(app).mergeRemote(remote, SyncQueue(app).statuses(account).associate { it.mediaId to it.status }, SyncQueue(app).manualEntries(account).associate { it.mediaId to it.progress }, SyncQueue(app).hiddenIds(account))
             vault.markImport(System.currentTimeMillis())
             count
         }
@@ -83,26 +97,33 @@ object ProgressSync {
         val pending = if (vault.autoSync()) queue.entries(account) else emptyList()
         val statuses = queue.statuses(account)
         val manual = queue.manualEntries(account)
-        if (pending.isEmpty() && statuses.isEmpty() && manual.isEmpty()) return
+        val deletions = queue.deletions(account)
+        if (pending.isEmpty() && statuses.isEmpty() && manual.isEmpty() && deletions.isEmpty()) return
         val token = vault.read() ?: return
         val result = runCatching {
             val api = AniListAccount(token)
             check(api.viewer().id == account) { "Account changed" }
+            for (entry in deletions) {
+                if (vault.userId() != account || vault.read() != token) return@runCatching
+                if (!queue.deletions(account).contains(entry)) continue
+                api.deleteEntry(account, entry.mediaId)
+                queue.acknowledgeDeletion(account, entry)
+            }
             for (entry in statuses) {
                 if (vault.userId() != account || vault.read() != token) return@runCatching
-                if (!queue.statuses(account).contains(entry)) continue
+                if (queue.isDeleted(account, entry.mediaId) || !queue.statuses(account).contains(entry)) continue
                 api.pushStatus(entry.mediaId, entry.status)
                 queue.acknowledgeStatus(account, entry)
             }
             for (entry in manual) {
                 if (vault.userId() != account || vault.read() != token) return@runCatching
-                if (!queue.manualEntries(account).contains(entry)) continue
+                if (queue.isDeleted(account, entry.mediaId) || !queue.manualEntries(account).contains(entry)) continue
                 api.pushExactProgress(account, entry.mediaId, entry.progress)
                 queue.acknowledgeManual(account, entry)
             }
             for (entry in pending) {
                 if (!vault.autoSync() || vault.userId() != account || vault.read() != token) break
-                if (!queue.entries(account).contains(entry) || queue.manualEntries(account).any { it.mediaId == entry.mediaId }) continue
+                if (queue.isDeleted(account, entry.mediaId) || !queue.entries(account).contains(entry) || queue.manualEntries(account).any { it.mediaId == entry.mediaId }) continue
                 api.pushProgress(account, entry.mediaId, entry.progress)
                 queue.acknowledge(account, entry)
             }
