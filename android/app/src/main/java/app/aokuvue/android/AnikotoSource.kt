@@ -11,6 +11,7 @@ class AnikotoSource {
     data class Series(val title: String, val url: String)
     data class Episode(val number: Int, val ids: String)
     data class Server(val name: String, val language: String, val reference: String)
+    data class Resolved(val url: String, val metadata: PlaybackMetadata)
     private val base = URI("https://anikototv.to/")
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun request(uri: URI, referer: URI = base, ajax: Boolean = false): String {
@@ -53,13 +54,18 @@ class AnikotoSource {
     }
     fun servers(series: Series, episode: Episode): List<Server> =
         parseServers(result("ajax/server/list?servers=" + encode(episode.ids), URI(series.url)).optString("result"))
-    fun resolve(series: Series, server: Server): String {
+    fun resolve(series: Series, server: Server): Resolved {
         val payload = result("ajax/server?get=" + encode(server.reference), URI(series.url)).getJSONObject("result")
-        val url = payload.optString("url")
-        require(EpisodeCatalog.validHttps(url)) { "Provider returned an invalid URL" }
-        return url
+        return parseResolved(payload)
     }
     companion object {
+        fun parseResolved(payload: JSONObject): Resolved {
+            val url = payload.optString("url")
+            require(EpisodeCatalog.validHttps(url)) { "Provider returned an invalid URL" }
+            // Only consume explicitly supplied, validated millisecond metadata on direct media.
+            val metadata = if (ProviderPlayback.isDirect(url)) PlaybackMetadata.parse(payload) else PlaybackMetadata()
+            return Resolved(url, metadata)
+        }
         private fun clean(value: String) = value.replace(Regex("<[^>]+>"), " ")
             .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").trim()
         private fun attributes(value: String): Map<String, String> =
