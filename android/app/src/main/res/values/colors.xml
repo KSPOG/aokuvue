@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="aokuvue_background">#0D0B16</color>
+    <color name="aokuvue_surface">#1F192D</color>
+    <color name="aokuvue_surface_active">#34234F</color>
+    <color name="aokuvue_outline">#49365F</color>
+    <color name="aokuvue_text">#F4F1FC</color>
+    <color name="aokuvue_muted">#B8ADCA</color>
+    <color name="aokuvue_accent">#A677FF</color>
+    <color name="aokuvue_accent_dark">#7045BF</color>
+</resources>
