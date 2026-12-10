@@ -10,6 +10,7 @@ class SyncQueue(context: Context) {
     private fun key(account: Int, media: Int) = "progress_" + account + "_" + media
     fun enqueue(account: Int, media: Int, progress: Int) = synchronized(lock) {
         require(account > 0 && media > 0 && progress > 0)
+        if (isDeleted(account, media)) return@synchronized
         val k = key(account, media)
         check(prefs.edit().putInt(k, maxOf(progress, prefs.getInt(k, 0))).commit()) { "Could not persist pending progress" }
     }
@@ -28,6 +29,7 @@ class SyncQueue(context: Context) {
     private fun statusKey(account: Int, media: Int) = "status_" + account + "_" + media
     fun enqueueStatus(account: Int, media: Int, status: ListStatus) = synchronized(lock) {
         require(account > 0 && media > 0)
+        check(!isDeleted(account, media)) { "Deletion pending or confirmed; restore title first" }
         val value = JSONObject().put("status", status.name).put("revision", java.util.UUID.randomUUID().toString())
         check(prefs.edit().putString(statusKey(account, media), value.toString()).commit()) { "Could not persist pending status" }
     }
@@ -48,6 +50,7 @@ class SyncQueue(context: Context) {
     private fun manualKey(account: Int, media: Int) = "manual_" + account + "_" + media
     fun enqueueManual(account: Int, media: Int, progress: Int) = synchronized(lock) {
         require(account > 0 && media > 0 && progress >= 0)
+        check(!isDeleted(account, media)) { "Deletion pending or confirmed; restore title first" }
         val value = JSONObject().put("progress", progress).put("revision", java.util.UUID.randomUUID().toString())
         check(prefs.edit().putString(manualKey(account, media), value.toString()).remove(key(account, media)).commit()) { "Could not persist manual progress" }
     }
@@ -64,9 +67,43 @@ class SyncQueue(context: Context) {
     fun acknowledgeManual(account: Int, entry: ManualProgress) = synchronized(lock) {
         if (manualEntries(account).contains(entry)) prefs.edit().remove(manualKey(account, entry.mediaId)).commit()
     }
+    data class PendingDeletion(val mediaId: Int, val revision: String)
+    private fun deleteKey(account: Int, media: Int) = "delete_" + account + "_" + media
+    private fun deletedKey(account: Int, media: Int) = "deleted_" + account + "_" + media
+    fun isDeleted(account: Int, media: Int): Boolean = synchronized(lock) {
+        prefs.contains(deleteKey(account, media)) || prefs.getBoolean(deletedKey(account, media), false)
+    }
+    fun enqueueDeletion(account: Int, media: Int) = synchronized(lock) {
+        require(account > 0 && media > 0)
+        check(prefs.edit().putString(deleteKey(account, media), java.util.UUID.randomUUID().toString())
+            .remove(key(account, media)).remove(statusKey(account, media)).remove(manualKey(account, media)).commit()) { "Could not persist deletion" }
+    }
+    fun deletions(account: Int): List<PendingDeletion> = synchronized(lock) {
+        val prefix = "delete_" + account + "_"
+        prefs.all.mapNotNull { (k, value) ->
+            if (!k.startsWith(prefix) || value !is String) null
+            else k.removePrefix(prefix).toIntOrNull()?.let { PendingDeletion(it, value) }
+        }.sortedBy { it.mediaId }
+    }
+    fun hiddenIds(account: Int): Set<Int> = synchronized(lock) {
+        val prefix = "deleted_" + account + "_"
+        deletions(account).map { it.mediaId }.toSet() + prefs.all.keys.mapNotNull {
+            if (it.startsWith(prefix)) it.removePrefix(prefix).toIntOrNull() else null
+        }
+    }
+    fun acknowledgeDeletion(account: Int, entry: PendingDeletion) = synchronized(lock) {
+        if (deletions(account).contains(entry)) {
+            check(prefs.edit().remove(deleteKey(account, entry.mediaId))
+                .putBoolean(deletedKey(account, entry.mediaId), true).commit()) { "Could not acknowledge deletion" }
+        }
+    }
+    fun restore(account: Int, media: Int) = synchronized(lock) {
+        check(!prefs.contains(deleteKey(account, media))) { "Wait for pending deletion to finish before restoring" }
+        check(prefs.edit().remove(deletedKey(account, media)).commit()) { "Could not restore title" }
+    }
     fun clear(account: Int) = synchronized(lock) {
         val editor = prefs.edit()
-        prefs.all.keys.filter { it.startsWith("progress_" + account + "_") || it.startsWith("status_" + account + "_") || it.startsWith("manual_" + account + "_") }.forEach { editor.remove(it) }
+        prefs.all.keys.filter { it.startsWith("progress_" + account + "_") || it.startsWith("status_" + account + "_") || it.startsWith("manual_" + account + "_") || it.startsWith("delete_" + account + "_") || it.startsWith("deleted_" + account + "_") }.forEach { editor.remove(it) }
         editor.commit()
     }
     companion object { private val lock = Any() }
