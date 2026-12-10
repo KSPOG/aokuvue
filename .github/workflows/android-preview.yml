@@ -1,9 +1,10 @@
-name: Android Foundation Preview
+name: Android Preview
 
 on:
   push:
     branches:
-      - feature/android-release-foundation
+      - main
+      - 'feature/android-*'
     paths:
       - 'android/**'
       - '.github/workflows/android-preview.yml'
@@ -37,13 +38,13 @@ jobs:
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-      - name: Compile Android foundation preview
+      - name: Compile Android preview
         working-directory: android
         run: gradle :app:assembleDebug --no-daemon --stacktrace
       - name: Upload preview APK
         uses: actions/upload-artifact@v4
         with:
-          name: Aokuvue-Android-0.1.0-foundation-preview-debug
+          name: Aokuvue-Android-preview-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
