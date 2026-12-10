@@ -94,6 +94,7 @@ class ReaderActivity : Activity() {
                 status.text = media.title + " • Chapter " + chapterLabel + " • Page " + (index + 1) + "/" + pages.size
                 if (chapterKey.isNotBlank()) settings.rememberProviderPage(media.id, chapterKey, index)
                 else settings.rememberPage(media.id, chapter, pages.first(), index)
+                History(this).record(media, chapter, chapterLabel, chapterKey, index.toLong(), pages.size.toLong(), index == pages.lastIndex)
                 if (index == pages.lastIndex && chapter > 0) {
                     val library = Library(this)
                     library.save(media, maxOf(library.get(media.id)?.progress ?: 0, chapter))
