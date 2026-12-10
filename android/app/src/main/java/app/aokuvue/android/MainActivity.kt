@@ -277,6 +277,9 @@ class MainActivity : Activity() {
         if (media.type == "MANGA") list.addView(button("Browse MangaDex chapters") {
             startActivity(android.content.Intent(this, MangaSourcesActivity::class.java).putExtra("media", media.json().toString()))
         })
+        if (media.type == "ANIME") list.addView(button("Browse native episodes") {
+            startActivity(android.content.Intent(this, EpisodesActivity::class.java).putExtra("media", media.json().toString()))
+        })
         list.addView(button("Find providers and episodes") {
             startActivity(android.content.Intent(this, SourcesActivity::class.java).putExtra("media", media.json().toString()))
         })
