@@ -302,8 +302,8 @@ class PlayerActivity : Activity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
-    private fun addSubtitle() {
-        val p = player ?: return
+    internal fun addSubtitle(): android.app.AlertDialog? {
+        val p = player ?: return null
         val index = current
         val field = EditText(this).apply {
             setSingleLine()
@@ -326,7 +326,7 @@ class PlayerActivity : Activity() {
             p.prepare()
             p.playWhenReady = playing
         }
-        AlertDialog.Builder(this).setTitle("External subtitle for this episode").setView(field)
+        return AlertDialog.Builder(this).setTitle("External subtitle for this episode").setView(field)
             .setPositiveButton("Attach") { _, _ ->
                 val url = field.text.toString().trim()
                 if (subtitleMime(url) == null) Toast.makeText(this, "Use a valid HTTPS subtitle URL.", Toast.LENGTH_LONG).show()
