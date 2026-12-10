@@ -429,10 +429,12 @@ class MainActivity : Activity() {
             openMedia(entry.media)
             return
         }
+        val provider = ProviderPlayback(this)
         startActivity(android.content.Intent(this, PlayerActivity::class.java)
+            .putExtra("playbackMetadata", org.json.JSONArray().put(provider.streamMetadata(entry.media.id, entry.number, url).json()).toString())
             .putExtra("media", entry.media.json().toString()).putExtra("episode", entry.number)
             .putStringArrayListExtra("urls", arrayListOf(url)).putExtra("resumeNow", true)
-            .putExtra("anikoto", ProviderPlayback(this).ownsStream(entry.media.id, entry.number, url)))
+            .putExtra("anikoto", provider.ownsStream(entry.media.id, entry.number, url)))
     }
 
     private fun openMedia(media: MediaTitle) {
