@@ -357,6 +357,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (detail != null) detail?.let { showDetail(it) }
         else if (screen == "LIBRARY") renderLibrary()
+        else if (screen == "SETTINGS") renderSettings()
     }
 
     private fun renderLibrary() {
@@ -413,8 +414,11 @@ class MainActivity : Activity() {
     private fun renderSettings() {
         val list = contentScroll()
         list.addView(label("Settings", 22f))
-        list.addView(label("Aokuvue Android • Activity preview", color = violet))
-        list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available; native provider resolution and account sync are pending.", color = muted))
+        list.addView(button(if (AccountToken(this).userId() > 0) "Manage AniList account" else "Connect AniList account") {
+            startActivity(android.content.Intent(this, AccountActivity::class.java))
+        })
+        list.addView(label("Aokuvue Android • Account preview", color = violet))
+        list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available. AniList account import and opt-in progress sync supported. Bundled anime provider pending.", color = muted))
     }
 
     override fun onBackPressed() {
