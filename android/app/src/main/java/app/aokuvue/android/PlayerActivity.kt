@@ -341,9 +341,19 @@ class PlayerActivity : Activity() {
 
     private fun enterMiniPlayer() {
         if (player == null || !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        runCatching { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
-            .setAspectRatio(android.util.Rational(16, 9)).build()) }
-            .onFailure { Toast.makeText(this, "Picture-in-Picture unavailable", Toast.LENGTH_SHORT).show() }
+        if (isInPictureInPictureMode) return
+        val size = player?.videoSize
+        val ratio = if (size != null && size.width > 0 && size.height > 0) {
+            val aspect = size.width.toDouble() * size.pixelWidthHeightRatio / size.height
+            if (aspect.isFinite() && aspect in (1.0 / 2.39)..2.39)
+                android.util.Rational((aspect * 10000).toInt(), 10000)
+            else android.util.Rational(16, 9)
+        } else android.util.Rational(16, 9)
+        val bounds = android.graphics.Rect()
+        val builder = android.app.PictureInPictureParams.Builder().setAspectRatio(ratio)
+        if (playerView.getGlobalVisibleRect(bounds) && !bounds.isEmpty) builder.setSourceRectHint(bounds)
+        val entered = runCatching { enterPictureInPictureMode(builder.build()) }.getOrDefault(false)
+        if (!entered) Toast.makeText(this, "Picture-in-Picture unavailable", Toast.LENGTH_SHORT).show()
     }
 
     override fun onPictureInPictureModeChanged(inPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
