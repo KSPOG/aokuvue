@@ -355,7 +355,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        detail?.let { showDetail(it) }
+        if (detail != null) detail?.let { showDetail(it) }
+        else if (screen == "LIBRARY") renderLibrary()
     }
 
     private fun renderLibrary() {
@@ -412,7 +413,7 @@ class MainActivity : Activity() {
     private fun renderSettings() {
         val list = contentScroll()
         list.addView(label("Settings", 22f))
-        list.addView(label("Aokuvue Android • Media preview", color = violet))
+        list.addView(label("Aokuvue Android • Activity preview", color = violet))
         list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available; native provider resolution and account sync are pending.", color = muted))
     }
 
