@@ -1,0 +1,133 @@
+package app.aokuvue.android
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.text.InputType
+import android.widget.*
+import java.util.concurrent.Executors
+
+class AccountActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var vault: AccountToken
+    private lateinit var root: LinearLayout
+    private lateinit var status: TextView
+    private var destroyed = false
+    private var busy = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        vault = AccountToken(this)
+        render()
+    }
+
+    private fun label(value: String) = TextView(this).apply {
+        text = value
+        setTextColor(Color.WHITE)
+        textSize = 16f
+        setPadding(8, 12, 8, 12)
+    }
+    private fun button(value: String, action: () -> Unit) = Button(this).apply {
+        text = value
+        isAllCaps = false
+        setOnClickListener { if (!busy) action() }
+    }
+
+    private fun render() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(13, 11, 22))
+            setPadding(16, 16, 16, 16)
+        }
+        root.addView(label("AniList account"))
+        root.addView(button("Back") { finish() })
+        status = label("")
+        root.addView(status)
+        val token = vault.read()
+        if (token == null) {
+            root.addView(label("Sign in using AniList's website, then paste the access token provided by AniList. Your password is never entered in Aokuvue."))
+            root.addView(button("Open AniList authorization") {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://anilist.co/api/v2/oauth/authorize?client_id=48788&response_type=token"))) }
+                    .onFailure { status.text = "Unable to open browser." }
+            })
+            val field = EditText(this).apply {
+                hint = "AniList access token"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                setSingleLine()
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.LTGRAY)
+            }
+            root.addView(field)
+            root.addView(button("Connect account") {
+                val value = field.text.toString().trim()
+                if (value.isBlank() || value.any { it.isWhitespace() } || value.length > 8192) {
+                    status.text = "Enter a valid access token."
+                } else task("Verifying account…", {
+                    val viewer = AniListAccount(value).viewer()
+                    vault.save(value, viewer.id)
+                    viewer
+                }) { viewer ->
+                    field.text.clear()
+                    render()
+                    status.text = "Connected as " + viewer.name
+                }
+            })
+        } else {
+            root.addView(label("Connected account ID: " + vault.userId()))
+            root.addView(button("Refresh account profile") {
+                task("Loading profile…", { AniListAccount(token).viewer() }) { viewer ->
+                    status.text = "Connected as " + viewer.name
+                }
+            })
+            root.addView(button("Import AniList library") {
+                task("Importing anime and manga…", {
+                    val api = AniListAccount(token)
+                    val viewer = api.viewer()
+                    check(viewer.id == vault.userId()) { "Account changed" }
+                    api.collection(viewer.id, "ANIME") + api.collection(viewer.id, "MANGA")
+                }) { entries ->
+                    val library = Library(this)
+                    entries.forEach { entry ->
+                        val local = library.get(entry.media.id)?.progress ?: 0
+                        library.save(entry.media, maxOf(local, entry.progress))
+                    }
+                    status.text = "Imported " + entries.size + " titles. Higher local progress preserved."
+                }
+            })
+            root.addView(CheckBox(this).apply {
+                text = "Send completed episode and chapter progress to AniList"
+                setTextColor(Color.WHITE)
+                isChecked = vault.autoSync()
+                setOnCheckedChangeListener { _, checked -> vault.setAutoSync(checked) }
+            })
+            root.addView(button("Disconnect account") {
+                vault.clear()
+                render()
+                status.text = "Disconnected. Local library retained."
+            })
+        }
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun <T> task(message: String, work: () -> T, success: (T) -> Unit) {
+        if (busy) return
+        busy = true
+        status.text = message
+        worker.execute {
+            val result = runCatching(work)
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                busy = false
+                result.onSuccess(success).onFailure { status.text = it.message ?: "AniList request failed." }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+}

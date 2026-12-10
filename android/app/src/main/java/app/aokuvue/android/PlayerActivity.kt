@@ -140,6 +140,7 @@ class PlayerActivity : Activity() {
         val library = Library(this)
         val prior = library.get(media.id)?.progress ?: 0
         library.save(media, maxOf(prior, number))
+        ProgressSync.completed(this, media, number)
     }
 
     private fun toggleFullscreen() {
