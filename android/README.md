@@ -56,3 +56,7 @@ The Android Runtime Smoke workflow installs the debug APK on an API 35 emulator 
 For signed releases, create and securely back up a dedicated Android release keystore. Configure repository Actions secrets ANDROID_KEYSTORE_BASE64 (base64 of the keystore bytes), ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Never commit the keystore or passwords. Use the Android Release workflow on main; publish=false builds a signed artifact and SHA256 checksum; publish=true additionally creates an android-vVERSION GitHub prerelease. Verify the signing certificate fingerprint against your trusted key. Keep the same signing key for future updates. Debug-signed previews cannot normally be updated in place by production-signed APKs; uninstalling may erase local data. No production key or secrets are provisioned by this change.
 
 Live embedded provider playback, full sync and physical-device validation are still outstanding.
+
+## 0.28.0 GitHub updates
+
+Settings > Check for updates checks the public GitHub release list for newer Android versions, including prereleases. Desktop releases and drafts are excluded. Downloads open in the browser; Android verifies the APK signing certificate during installation. No automatic installation or additional installation permissions are used. The first signed Android prerelease was published as android-v0.27.0. Live provider integration and physical-device validation remain outstanding.
