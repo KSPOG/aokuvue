@@ -25,11 +25,11 @@ class MainActivity : Activity() {
     private val network = Executors.newSingleThreadExecutor()
     private val images = Executors.newFixedThreadPool(3)
     private val cache = LruCache<String, Bitmap>(24)
-    private val bg = Color.rgb(13, 11, 22)
-    private val panel = Color.rgb(31, 25, 45)
-    private val fg = Color.rgb(244, 241, 252)
-    private val muted = Color.rgb(184, 173, 202)
-    private val violet = Color.rgb(166, 119, 255)
+    private val bg by lazy { getColor(R.color.aokuvue_background) }
+    private val panel by lazy { getColor(R.color.aokuvue_surface) }
+    private val fg by lazy { getColor(R.color.aokuvue_text) }
+    private val muted by lazy { getColor(R.color.aokuvue_muted) }
+    private val violet by lazy { getColor(R.color.aokuvue_accent) }
     private lateinit var root: LinearLayout
     private lateinit var body: LinearLayout
     private lateinit var query: EditText
@@ -94,7 +94,10 @@ class MainActivity : Activity() {
         root.addView(row().apply {
             listOf("ANIME" to "Anime", "MANGA" to "Manga", "LIBRARY" to "Library", "SETTINGS" to "Settings").forEach { (key, title) ->
                 addView(button(title) { showScreen(key, "") }.apply {
-                    if (screen == key) setTextColor(violet)
+                    backgroundTintList = null
+                    setBackgroundResource(R.drawable.navigation_background)
+                    setTextColor(getColorStateList(R.color.navigation_text))
+                    isSelected = screen == key
                     minWidth = 0
                     setPadding(dp(2), 0, dp(2), 0)
                 }, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -207,8 +210,9 @@ class MainActivity : Activity() {
     }
 
     private fun tile(media: MediaTitle): LinearLayout = column().apply {
-        setBackgroundColor(panel)
-        setPadding(dp(8), dp(8), dp(8), dp(8))
+        setBackgroundResource(R.drawable.catalog_card)
+        val padding = resources.getDimensionPixelSize(R.dimen.card_padding)
+        setPadding(padding, padding, padding, padding)
         addView(ImageView(this@MainActivity).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Cover of ${media.title}"
