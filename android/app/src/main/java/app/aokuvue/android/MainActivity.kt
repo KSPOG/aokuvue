@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var body: LinearLayout
     private lateinit var query: EditText
+    private var libraryFilter = "ALL"
+    private var librarySort = "TITLE"
     private var screen = "ANIME"
     private var search = ""
     private var page = 1
@@ -52,6 +54,8 @@ class MainActivity : Activity() {
         library = Library(this)
         screen = savedInstanceState?.getString("screen") ?: "ANIME"
         search = savedInstanceState?.getString("search") ?: ""
+        libraryFilter = savedInstanceState?.getString("libraryFilter") ?: "ALL"
+        librarySort = savedInstanceState?.getString("librarySort") ?: "TITLE"
         window.statusBarColor = bg
         window.navigationBarColor = bg
         showScreen(screen, search)
@@ -60,6 +64,8 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("screen", screen)
         outState.putString("search", search)
+        outState.putString("libraryFilter", libraryFilter)
+        outState.putString("librarySort", librarySort)
         super.onSaveInstanceState(outState)
     }
 
@@ -92,7 +98,12 @@ class MainActivity : Activity() {
                 insets
             }
         }
-        root.addView(label("AOKUVUE", 26f, violet))
+        root.addView(row().apply {
+            addView(label("AOKUVUE", 26f, violet).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("ANIME • MANGA", 10f, muted))
+        })
+        body = column()
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(row().apply {
             listOf("ANIME" to "Anime", "MANGA" to "Manga", "LIBRARY" to "Library", "SETTINGS" to "Settings").forEach { (key, title) ->
                 addView(button(title) { showScreen(key, "") }.apply {
@@ -105,8 +116,6 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, dp(48), 1f))
             }
         })
-        body = column()
-        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
@@ -191,7 +200,8 @@ class MainActivity : Activity() {
     private fun renderCatalog() {
         val previous = scroll?.takeIf { it.parent == body }?.scrollY ?: 0
         val list = contentScroll()
-        list.addView(label(if (search.isBlank()) "Trending" else "Search results", 21f))
+        if (search.isBlank() && loaded.isNotEmpty()) list.addView(featured(loaded.first()))
+        list.addView(label(if (search.isBlank()) "Trending" else "Search results", 21f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
         val columns = (resources.configuration.screenWidthDp / 170).coerceIn(2, 6)
         loaded.chunked(columns).forEach { group ->
             list.addView(row().apply {
@@ -212,12 +222,31 @@ class MainActivity : Activity() {
         scroll?.post { scroll?.scrollTo(0, previous) }
     }
 
+    private fun featured(media: MediaTitle): LinearLayout = column().apply {
+        setBackgroundResource(R.drawable.catalog_card)
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        addView(label("TRENDING NOW", 12f, violet).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
+        addView(row().apply {
+            addView(ImageView(this@MainActivity).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "Featured cover"
+                loadCover(media.cover, this)
+            }, LinearLayout.LayoutParams(dp(110), dp(160)))
+            addView(column().apply {
+                setPadding(dp(12), 0, 0, 0)
+                addView(label(media.title, 20f).apply { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; typeface = android.graphics.Typeface.DEFAULT_BOLD })
+                addView(label(listOf(media.format, media.status, if (media.score > 0) media.score.toString() + "%" else "").filter { it.isNotBlank() }.joinToString(" • "), 12f, muted))
+                addView(button("Explore title") { showDetail(media) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+    }
+
     private fun tile(media: MediaTitle): LinearLayout = column().apply {
         setBackgroundResource(R.drawable.catalog_card)
         val padding = resources.getDimensionPixelSize(R.dimen.card_padding)
         setPadding(padding, padding, padding, padding)
         addView(ImageView(this@MainActivity).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = ImageView.ScaleType.CENTER_CROP
             contentDescription = "Cover of ${media.title}"
             loadCover(media.cover, this)
         }, LinearLayout.LayoutParams(-1, dp(180)))
@@ -276,13 +305,21 @@ class MainActivity : Activity() {
         list.addView(label(listOf(media.format, media.status, if (media.score > 0) "${media.score}%" else "").filter { it.isNotBlank() }.joinToString(" • "), color = muted))
         val unit = if (media.type == "ANIME") "episodes" else "chapters"
         if (media.count > 0) list.addView(label("${media.count} $unit"))
-        list.addView(label(Html.fromHtml(media.description, Html.FROM_HTML_MODE_LEGACY).toString()))
+        val synopsis = Html.fromHtml(media.description, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+        if (synopsis.isNotBlank()) {
+            list.addView(label("Synopsis", 20f, violet))
+            val description = label(synopsis).apply { maxLines = 5; ellipsize = android.text.TextUtils.TruncateAt.END }
+            list.addView(description)
+            if (synopsis.length > 200) list.addView(button("Read more") { description.maxLines = if (description.maxLines == 5) Int.MAX_VALUE else 5 })
+        }
+        list.addView(label("Library & progress", 20f, violet))
         val entry = library.get(media.id)
         list.addView(button(if (entry == null) "Add to library" else "Remove from library") {
             if (entry == null) library.save(media) else library.remove(media.id)
             showDetail(media)
         })
         if (entry != null) {
+            if (media.count > 0) list.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = media.count; progress = entry.progress.coerceIn(0, media.count) })
             list.addView(label("Progress: ${entry.progress} $unit"))
             list.addView(button("Update progress") {
                 val field = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(entry.progress.toString()) }
@@ -294,6 +331,7 @@ class MainActivity : Activity() {
                     }.setNegativeButton("Cancel", null).show()
             })
         }
+        list.addView(label(if (media.type == "ANIME") "Watch options" else "Read options", 20f, violet))
         list.addView(button(if (media.type == "ANIME") "Open video source" else "Open chapter pages") { openMedia(media) })
         if (media.type == "ANIME") list.addView(button("Playback preferences") { playbackPreferences(media) })
         if (media.type == "MANGA") list.addView(button("Browse MangaDex chapters") {
@@ -422,10 +460,34 @@ class MainActivity : Activity() {
         }
         list.addView(button("Activity history") { showHistory() })
         list.addView(label("Saved titles", 20f, violet))
-        val entries = library.entries()
+        list.addView(row().apply {
+            listOf("ALL" to "All", "ANIME" to "Anime", "MANGA" to "Manga", "DONE" to "Completed").forEach { (key, title) ->
+                addView(button(title) { libraryFilter = key; renderLibrary() }.apply {
+                    isSelected = libraryFilter == key
+                    backgroundTintList = null
+                    setBackgroundResource(R.drawable.navigation_background)
+                    setTextColor(getColorStateList(R.color.navigation_text))
+                    minWidth = 0
+                    setPadding(0, 0, 0, 0)
+                }, LinearLayout.LayoutParams(0, dp(48), 1f))
+            }
+        })
+        list.addView(button(if (librarySort == "TITLE") "Sort: Title" else "Sort: Progress") { librarySort = if (librarySort == "TITLE") "PROGRESS" else "TITLE"; renderLibrary() })
+        val entries = LibraryPresentation.select(library.entries(), libraryFilter, librarySort)
         if (entries.isEmpty()) list.addView(label("Add titles from Anime or Manga to get started.", color = muted))
         entries.forEach { entry ->
-            list.addView(button("${entry.media.title} • ${entry.progress}/${if (entry.media.count > 0) entry.media.count.toString() else "?"}") { showDetail(entry.media) })
+            list.addView(row().apply {
+                setBackgroundResource(R.drawable.catalog_card)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                addView(ImageView(this@MainActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP; loadCover(entry.media.cover, this); contentDescription = "Cover" }, LinearLayout.LayoutParams(dp(56), dp(80)))
+                addView(column().apply {
+                    setPadding(dp(8), 0, 0, 0)
+                    addView(label(entry.media.title, 16f).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    addView(label(entry.media.type + " • " + entry.progress + "/" + (if (entry.media.count > 0) entry.media.count.toString() else "?"), 12f, muted))
+                    if (entry.media.count > 0) addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { max = entry.media.count; progress = entry.progress.coerceIn(0, max) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                setOnClickListener { showDetail(entry.media) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
     }
 
