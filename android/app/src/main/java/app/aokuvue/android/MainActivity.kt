@@ -23,6 +23,8 @@ class MainActivity : Activity() {
     private val catalog = Catalog()
     private lateinit var library: Library
     private val network = Executors.newSingleThreadExecutor()
+    private val updateWorker = Executors.newSingleThreadExecutor()
+    private var checkingUpdates = false
     private val images = Executors.newFixedThreadPool(3)
     private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -589,8 +591,48 @@ class MainActivity : Activity() {
             startActivity(android.content.Intent(this, AccountActivity::class.java))
         })
         list.addView(button("Global playback preferences") { globalPlaybackPreferences() })
-        list.addView(label("Aokuvue Android • Sync preview", color = violet))
+        list.addView(label("Aokuvue Android • v" + installedVersion(), color = violet))
+        list.addView(button("Check for updates") { checkUpdates() })
         list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available. AniList account import and opt-in progress sync supported. Bundled anime provider pending.", color = muted))
+    }
+
+    private fun installedVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+
+    private fun checkUpdates() {
+        if (checkingUpdates) return
+        val version = installedVersion()
+        val token = generation
+        checkingUpdates = true
+        Toast.makeText(this, "Checking GitHub releases…", Toast.LENGTH_SHORT).show()
+        updateWorker.execute {
+            val result = runCatching { AndroidUpdates.check(version) }
+            runOnUiThread {
+                checkingUpdates = false
+                if (destroyed || generation != token || isFinishing) return@runOnUiThread
+                result.onSuccess { release ->
+                    if (release == null) {
+                        AlertDialog.Builder(this).setTitle("No newer Android release found")
+                            .setMessage("Installed version: " + version).setPositiveButton("OK", null).show()
+                    } else {
+                        AlertDialog.Builder(this).setTitle("Aokuvue v" + release.version + " available")
+                            .setMessage("Installed: " + version + "\nAvailable: " + release.version + "\nDownload the signed APK from GitHub and install it using Android's package installer.")
+                            .setPositiveButton("Download APK") { _, _ -> openReleaseLink(release.apk) }
+                            .setNeutralButton("Release details") { _, _ -> openReleaseLink(release.page) }
+                            .setNegativeButton("Later", null).show()
+                    }
+                }.onFailure {
+                    AlertDialog.Builder(this).setTitle("Update check failed")
+                        .setMessage("Could not check GitHub releases. Try again or open the release page.")
+                        .setPositiveButton("Open releases") { _, _ -> openReleaseLink("https://github.com/KSPOG/aokuvue/releases") }
+                        .setNegativeButton("Close", null).show()
+                }
+            }
+        }
+    }
+
+    private fun openReleaseLink(url: String) {
+        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            .onFailure { Toast.makeText(this, "No browser available.", Toast.LENGTH_SHORT).show() }
     }
 
     private fun globalPlaybackPreferences() {
@@ -625,6 +667,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         destroyed = true
         generation++
+        updateWorker.shutdownNow()
         network.shutdownNow()
         images.shutdownNow()
         super.onDestroy()
