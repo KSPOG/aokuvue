@@ -343,6 +343,42 @@ class MainActivity : Activity() {
         list.addView(label("Direct HTTPS links play natively. Catalog provider pages open externally.", color = muted))
     }
 
+    private fun chooseProgress(media: MediaTitle, entry: Library.Entry, unit: String) {
+        val account = AccountToken(this)
+        val connected = account.userId() > 0 && account.read() != null
+        val field = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(entry.progress.toString()) }
+        fun save(upload: Boolean, dialog: AlertDialog) {
+            val value = field.text.toString().toIntOrNull()
+            if (value == null || value < 0 || (media.count > 0 && value > media.count)) {
+                field.error = "Enter a valid completed count"
+                return
+            }
+            fun commit() {
+                runCatching { ProgressSync.changeProgress(this, media, value, upload) }
+                    .onSuccess { dialog.dismiss(); showDetail(media) }
+                    .onFailure { Toast.makeText(this, "Could not save progress.", Toast.LENGTH_LONG).show() }
+            }
+            if (upload && value < entry.progress) {
+                AlertDialog.Builder(this).setTitle("Confirm progress correction")
+                    .setMessage("This will explicitly set AniList progress to " + value + ", even if the remote value is higher.")
+                    .setPositiveButton("Confirm sync") { _, _ -> commit() }.setNegativeButton("Cancel", null).show()
+            } else if (upload) {
+                AlertDialog.Builder(this).setTitle("Confirm exact progress")
+                    .setMessage("AniList progress will be set to " + value + ", replacing the remote count.")
+                    .setPositiveButton("Confirm sync") { _, _ -> commit() }.setNegativeButton("Cancel", null).show()
+            } else commit()
+        }
+        val builder = AlertDialog.Builder(this).setTitle("Completed " + unit).setView(field)
+            .setPositiveButton(if (connected) "Save locally" else "Save", null).setNegativeButton("Cancel", null)
+        if (connected) builder.setNeutralButton("Save & sync", null)
+        val dialog = builder.create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save(false, dialog) }
+            if (connected) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { save(true, dialog) }
+        }
+        dialog.show()
+    }
+
     private fun chooseListStatus(media: MediaTitle, entry: Library.Entry) {
         val statuses = ListStatus.values()
         val account = AccountToken(this)
