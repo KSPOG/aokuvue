@@ -350,7 +350,8 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Series playback preferences").setView(fields)
             .setPositiveButton("Save") { _, _ ->
                 preferences.set(media.id, auto.isChecked, if (language.selectedItemPosition == 1) "en" else "ja", heights[quality.selectedItemPosition])
-            }.setNegativeButton("Cancel", null).show()
+            }.setNeutralButton("Use defaults") { _, _ -> preferences.resetSeries(media.id) }
+            .setNegativeButton("Cancel", null).show()
     }
 
     override fun onResume() {
@@ -418,8 +419,32 @@ class MainActivity : Activity() {
         list.addView(button(if (AccountToken(this).userId() > 0) "Manage AniList account" else "Connect AniList account") {
             startActivity(android.content.Intent(this, AccountActivity::class.java))
         })
-        list.addView(label("Aokuvue Android • Account preview", color = violet))
+        list.addView(button("Global playback preferences") { globalPlaybackPreferences() })
+        list.addView(label("Aokuvue Android • Sync preview", color = violet))
         list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available. AniList account import and opt-in progress sync supported. Bundled anime provider pending.", color = muted))
+    }
+
+    private fun globalPlaybackPreferences() {
+        val preferences = MediaPreferences(this)
+        val fields = column()
+        val autoplay = CheckBox(this).apply { text = "Autoplay"; isChecked = preferences.autoplay(0) }
+        val language = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Japanese audio", "English audio"))
+            setSelection(if (preferences.language(0) == "en") 1 else 0)
+        }
+        val heights = listOf(0, 480, 720, 1080)
+        val quality = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Auto", "480p max", "720p max", "1080p max"))
+            setSelection(heights.indexOf(preferences.height(0)).coerceAtLeast(0))
+        }
+        fields.addView(autoplay)
+        fields.addView(label("Default audio"))
+        fields.addView(language)
+        fields.addView(label("Default resolution"))
+        fields.addView(quality)
+        AlertDialog.Builder(this).setTitle("Global playback preferences").setView(fields)
+            .setPositiveButton("Save") { _, _ -> preferences.setDefaults(autoplay.isChecked, if (language.selectedItemPosition == 1) "en" else "ja", heights[quality.selectedItemPosition]) }
+            .setNegativeButton("Cancel", null).show()
     }
 
     override fun onBackPressed() {
