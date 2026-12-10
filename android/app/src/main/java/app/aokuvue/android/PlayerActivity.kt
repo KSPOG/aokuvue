@@ -110,7 +110,7 @@ class PlayerActivity : Activity() {
             addView(Button(this@PlayerActivity).apply { text = "Back"; setOnClickListener { onBackPressed() } })
             fullscreenButton = Button(this@PlayerActivity).apply { text = "Fullscreen"; setOnClickListener { toggleFullscreen() } }
             addView(fullscreenButton)
-            addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> recoveryAttempts.reset(episode + current); attemptedStreams.remove(current); advancedEpisodes.remove(episode + current); p.prepare(); p.play() } } })
+            addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> if (resolving) return@let; recoveryAttempts.reset(episode + current); attemptedStreams.remove(current); advancedEpisodes.remove(episode + current); p.prepare(); p.play() } } })
             addView(Button(this@PlayerActivity).apply { text = "Audio"; setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) } })
             addView(Button(this@PlayerActivity).apply { text = "Subtitles"; setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) } })
             addView(Button(this@PlayerActivity).apply { text = "Quality"; setOnClickListener { chooseQuality() } })
@@ -561,7 +561,7 @@ class PlayerActivity : Activity() {
         outState.putInt("current", current)
         outState.putStringArrayList("resolvedUrls", ArrayList(urls))
         outState.putString("remainingFallbacks", org.json.JSONArray().apply { urls.indices.forEach { index -> put(org.json.JSONArray(fallbackUrls[index]?.toList().orEmpty())) } }.toString())
-        outState.putBundle("recoveryBudget", Bundle().apply { recoveryAttempts.snapshot().forEach { (number, count) -> putInt(number.toString(), count) } })
+        outState.putBundle("recoveryBudget", Bundle().apply { recoveryAttempts.snapshot().forEach { (number, count) -> putInt(number.toString(), if (number == recoveryInFlight) count - 1 else count) } })
         outState.putBundle("attemptedStreams", Bundle().apply { attemptedStreams.forEach { (index, values) -> putStringArrayList(index.toString(), ArrayList(values)) } })
         super.onSaveInstanceState(outState)
     }
@@ -570,7 +570,9 @@ class PlayerActivity : Activity() {
         resolutionGeneration++
         checkpoint.removeCallbacks(saveTask)
         checkpoint.removeCallbacks(skipTask)
-        if (resolving) { recoveryAttempts.remove(episode + current); advancedEpisodes.remove(episode + current) }
+        recoveryInFlight?.let { recoveryAttempts.refund(it) }
+        recoveryInFlight = null
+        if (resolving) advancedEpisodes.remove(episode + current)
         resolving = false
         player?.let {
             resumeOnStart = it.playWhenReady
