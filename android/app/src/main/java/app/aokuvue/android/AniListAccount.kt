@@ -64,6 +64,29 @@ class AniListAccount(private val token: String) {
         }
         throw IllegalStateException("Collection exceeds import limit.")
     }
+    fun pushExactProgress(userId: Int, mediaId: Int, progress: Int): Int {
+        require(mediaId > 0 && progress >= 0)
+        val current = execute("""
+            query Existing(@user: Int!, @media: Int!) {
+                Page(perPage: 1) { mediaList(userId: @user, mediaId: @media) { id progress } }
+            }
+        """.trimIndent(), JSONObject().put("user", userId).put("media", mediaId))
+            .getJSONObject("Page").getJSONArray("mediaList").optJSONObject(0)
+        if (current != null && current.optInt("progress", -1) == progress) return progress
+        val mutation = if (current != null) """
+            mutation Exact(@media: Int!, @progress: Int!) {
+                SaveMediaListEntry(mediaId: @media, progress: @progress) { id progress }
+            }
+        """ else """
+            mutation Exact(@media: Int!, @progress: Int!) {
+                SaveMediaListEntry(mediaId: @media, progress: @progress, status: CURRENT) { id progress }
+            }
+        """
+        val result = execute(mutation.trimIndent(), JSONObject().put("media", mediaId).put("progress", progress))
+            .getJSONObject("SaveMediaListEntry").getInt("progress")
+        check(result == progress) { "AniList did not confirm exact progress" }
+        return result
+    }
     fun pushStatus(mediaId: Int, status: ListStatus) {
         require(mediaId > 0)
         val data = execute("""
