@@ -37,7 +37,8 @@ class PlayerActivity : Activity() {
     private val resolver = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var resolutionGeneration = 0
     private var resolving = false
-    private val recoveryAttempts = mutableSetOf<Int>()
+    private val recoveryAttempts = RecoveryBudget()
+    private var recoveryInFlight: Int? = null
     private val attemptedStreams = mutableMapOf<Int, MutableSet<String>>()
     private val advancedEpisodes = mutableSetOf<Int>()
     private val skippedMarkers = mutableSetOf<Pair<Int, Boolean>>()
@@ -90,6 +91,9 @@ class PlayerActivity : Activity() {
         savedInstanceState?.getBundle("attemptedStreams")?.let { bundle ->
             bundle.keySet().forEach { key -> key.toIntOrNull()?.let { index -> attemptedStreams[index] = bundle.getStringArrayList(key).orEmpty().toMutableSet() } }
         }
+        savedInstanceState?.getBundle("recoveryBudget")?.let { budget ->
+            recoveryAttempts.restore(budget.keySet().mapNotNull { key -> key.toIntOrNull()?.let { it to budget.getInt(key) } }.toMap())
+        }
         current = savedInstanceState?.getInt("current")?.coerceIn(0, urls.lastIndex) ?: 0
         val metadataArray = runCatching { org.json.JSONArray(savedInstanceState?.getString("playbackMetadata") ?: intent.getStringExtra("playbackMetadata") ?: "[]") }.getOrElse { org.json.JSONArray() }
         for (i in 0 until minOf(metadataArray.length(), urls.size)) metadataArray.optJSONObject(i)?.let { metadata[i] = PlaybackMetadata.parse(it) }
@@ -106,7 +110,7 @@ class PlayerActivity : Activity() {
             addView(Button(this@PlayerActivity).apply { text = "Back"; setOnClickListener { onBackPressed() } })
             fullscreenButton = Button(this@PlayerActivity).apply { text = "Fullscreen"; setOnClickListener { toggleFullscreen() } }
             addView(fullscreenButton)
-            addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> recoveryAttempts.remove(episode + current); attemptedStreams.remove(current); advancedEpisodes.remove(episode + current); p.prepare(); p.play() } } })
+            addView(Button(this@PlayerActivity).apply { text = "Retry"; setOnClickListener { player?.let { p -> recoveryAttempts.reset(episode + current); attemptedStreams.remove(current); advancedEpisodes.remove(episode + current); p.prepare(); p.play() } } })
             addView(Button(this@PlayerActivity).apply { text = "Audio"; setOnClickListener { chooseTrack(C.TRACK_TYPE_AUDIO) } })
             addView(Button(this@PlayerActivity).apply { text = "Subtitles"; setOnClickListener { chooseTrack(C.TRACK_TYPE_TEXT) } })
             addView(Button(this@PlayerActivity).apply { text = "Quality"; setOnClickListener { chooseQuality() } })
@@ -207,7 +211,7 @@ class PlayerActivity : Activity() {
                     p.seekTo(current, resume)
                     p.prepare()
                     status.text = "Trying alternate server…"
-                } else if (!resolving && recoveryAttempts.add(episode + current) && resolveProvider(p, false)) {
+                } else if (!resolving && resolveProvider(p, false)) {
                     // A fresh direct stream is being requested.
                 } else {
                     status.text = "Playback failed: " + error.errorCodeName + ". Check the source or retry."
@@ -296,7 +300,8 @@ class PlayerActivity : Activity() {
                             urls = urls.toMutableList().apply { set(index, url) }
                             p.setMediaItems(urls.mapIndexed { itemIndex, video -> buildItem(itemIndex, video) }, index, position)
                             settings.remember(media.id, number, url, position)
-                            recoveryAttempts.remove(number)
+                            recoveryAttempts.reset(number)
+                            attemptedStreams.remove(index)
                             p.prepare()
                             p.playWhenReady = playing
                             updateStatus()
@@ -441,6 +446,9 @@ class PlayerActivity : Activity() {
         val index = current
         val number = episode + index + (if (next) 1 else 0)
         val resume = if (next) 0L else p.currentPosition.coerceAtLeast(0L)
+        if (!next && !recoveryAttempts.claim(number)) return false
+        if (!next) recoveryInFlight = number
+        val playing = p.playWhenReady
         val excluded = if (next) emptySet() else attemptedStreams[index].orEmpty() + urls[index]
         val token = ++resolutionGeneration
         resolving = true
@@ -450,6 +458,7 @@ class PlayerActivity : Activity() {
             runOnUiThread {
                 if (token != resolutionGeneration || player !== p) return@runOnUiThread
                 resolving = false
+                recoveryInFlight = null
                 if (current != index) return@runOnUiThread
                 result.onSuccess { resolved ->
                     val url = resolved.url
@@ -472,7 +481,7 @@ class PlayerActivity : Activity() {
                         settings.remember(media.id, number, url, resume)
                     }
                     p.prepare()
-                    p.play()
+                    p.playWhenReady = if (next) true else playing
                 }.onFailure { status.text = it.message ?: "Provider unavailable" }
             }
         }
@@ -552,6 +561,7 @@ class PlayerActivity : Activity() {
         outState.putInt("current", current)
         outState.putStringArrayList("resolvedUrls", ArrayList(urls))
         outState.putString("remainingFallbacks", org.json.JSONArray().apply { urls.indices.forEach { index -> put(org.json.JSONArray(fallbackUrls[index]?.toList().orEmpty())) } }.toString())
+        outState.putBundle("recoveryBudget", Bundle().apply { recoveryAttempts.snapshot().forEach { (number, count) -> putInt(number.toString(), count) } })
         outState.putBundle("attemptedStreams", Bundle().apply { attemptedStreams.forEach { (index, values) -> putStringArrayList(index.toString(), ArrayList(values)) } })
         super.onSaveInstanceState(outState)
     }
