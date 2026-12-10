@@ -36,7 +36,7 @@ class ReaderActivity : Activity() {
         pages = intent.getStringArrayListExtra("urls")?.filter { Uri.parse(it).scheme == "https" && !Uri.parse(it).host.isNullOrBlank() }.orEmpty()
         if (pages.isEmpty()) return finish()
         settings = MediaPreferences(this)
-        index = (savedInstanceState?.getInt("index") ?: settings.readerPage(media.id, chapter, chapterKey.ifBlank { pages.first() })).coerceIn(0, pages.lastIndex)
+        index = (savedInstanceState?.getInt("index") ?: (if (chapterKey.isNotBlank()) settings.providerPage(media.id, chapterKey) else settings.readerPage(media.id, chapter, pages.first()))).coerceIn(0, pages.lastIndex)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
         status = TextView(this).apply { setTextColor(Color.WHITE) }
         root.addView(status)
@@ -92,7 +92,8 @@ class ReaderActivity : Activity() {
                 if (bitmap == null) { status.text = "Page failed to load. Tap Retry."; return@runOnUiThread }
                 image.setImageBitmap(bitmap)
                 status.text = media.title + " • Chapter " + chapterLabel + " • Page " + (index + 1) + "/" + pages.size
-                settings.rememberPage(media.id, chapter, chapterKey.ifBlank { pages.first() }, index)
+                if (chapterKey.isNotBlank()) settings.rememberProviderPage(media.id, chapterKey, index)
+                else settings.rememberPage(media.id, chapter, pages.first(), index)
                 if (index == pages.lastIndex && chapter > 0) {
                     val library = Library(this)
                     library.save(media, maxOf(library.get(media.id)?.progress ?: 0, chapter))
