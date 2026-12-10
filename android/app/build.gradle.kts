@@ -3,6 +3,16 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystore = providers.environmentVariable("AOKUVUE_KEYSTORE").orNull
+val releaseStorePassword = providers.environmentVariable("AOKUVUE_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("AOKUVUE_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("AOKUVUE_KEY_PASSWORD").orNull
+val releaseSigningValues = listOf(releaseKeystore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+require(releaseSigningValues.all { it.isNullOrBlank() } || releaseSigningValues.all { !it.isNullOrBlank() }) {
+    "Configure all four Android signing variables or none."
+}
+val hasReleaseSigning = releaseSigningValues.all { !it.isNullOrBlank() }
+
 android {
     namespace = "app.aokuvue.android"
     compileSdk = 35
@@ -11,13 +21,23 @@ android {
         applicationId = "app.aokuvue.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.16.0"
+        versionCode = 17
+        versionName = "0.17.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) create("production") {
+            storeFile = file(releaseKeystore!!)
+            storePassword = releaseStorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("production")
         }
     }
 
