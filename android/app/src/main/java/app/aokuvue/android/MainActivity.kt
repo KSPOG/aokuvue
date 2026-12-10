@@ -315,8 +315,27 @@ class MainActivity : Activity() {
         list.addView(label("Library & progress", 20f, violet))
         val entry = library.get(media.id)
         list.addView(button(if (entry == null) "Add to library" else "Remove from library") {
-            if (entry == null) library.save(media) else library.remove(media.id)
-            showDetail(media)
+            if (entry == null) {
+                runCatching { ProgressSync.restoreTitle(this, media) }
+                    .onSuccess { showDetail(media) }
+                    .onFailure { Toast.makeText(this, it.message ?: "Could not restore title", Toast.LENGTH_LONG).show() }
+            } else {
+                val account = AccountToken(this)
+                val dialog = AlertDialog.Builder(this).setTitle("Remove title?")
+                    .setMessage("Remove from your local library. Watch and read history will be retained.")
+                    .setPositiveButton("Local only") { _, _ -> library.remove(media.id); showDetail(media) }
+                    .setNegativeButton("Cancel", null)
+                if (account.userId() > 0 && account.read() != null) dialog.setNeutralButton("Local & AniList") { _, _ ->
+                    AlertDialog.Builder(this).setTitle("Confirm AniList deletion")
+                        .setMessage("This removes the AniList list entry, including its recorded progress and list status. Pending updates for this title will be discarded.")
+                        .setPositiveButton("Delete") { _, _ ->
+                            runCatching { ProgressSync.deleteTitle(this, media.id) }
+                                .onSuccess { showDetail(media) }
+                                .onFailure { Toast.makeText(this, "Could not queue deletion", Toast.LENGTH_LONG).show() }
+                        }.setNegativeButton("Cancel", null).show()
+                }
+                dialog.show()
+            }
         })
         if (entry != null) {
             list.addView(label("List status: " + (entry.status?.label ?: "Not set"), color = muted))

@@ -64,6 +64,20 @@ class AniListAccount(private val token: String) {
         }
         throw IllegalStateException("Collection exceeds import limit.")
     }
+    fun deleteEntry(userId: Int, mediaId: Int) {
+        require(userId > 0 && mediaId > 0)
+        val current = execute("""
+            query Existing(@user: Int!, @media: Int!) {
+                Page(perPage: 1) { mediaList(userId: @user, mediaId: @media) { id } }
+            }
+        """.trimIndent(), JSONObject().put("user", userId).put("media", mediaId))
+            .getJSONObject("Page").getJSONArray("mediaList").optJSONObject(0) ?: return
+        val id = current.getInt("id")
+        val response = execute("""
+            mutation Remove(@id: Int!) { DeleteMediaListEntry(id: @id) { deleted } }
+        """.trimIndent(), JSONObject().put("id", id))
+        check(response.getJSONObject("DeleteMediaListEntry").optBoolean("deleted")) { "AniList did not confirm deletion" }
+    }
     fun pushExactProgress(userId: Int, mediaId: Int, progress: Int): Int {
         require(mediaId > 0 && progress >= 0)
         val current = execute("""
