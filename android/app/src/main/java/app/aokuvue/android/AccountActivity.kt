@@ -100,9 +100,14 @@ class AccountActivity : Activity() {
                 text = "Send completed episode and chapter progress to AniList"
                 setTextColor(Color.WHITE)
                 isChecked = vault.autoSync()
-                setOnCheckedChangeListener { _, checked -> vault.setAutoSync(checked) }
+                setOnCheckedChangeListener { _, checked -> vault.setAutoSync(checked); if (checked) ProgressSync.retry(this@AccountActivity) }
+            })
+            root.addView(button("Retry pending progress (" + SyncQueue(this).entries(vault.userId()).size + ")") {
+                ProgressSync.retry(this)
+                status.text = if (vault.autoSync()) "Retry requested. Reopen account settings to refresh pending count." else "Enable progress sync first."
             })
             root.addView(button("Disconnect account") {
+                SyncQueue(this).clear(vault.userId())
                 vault.clear()
                 render()
                 status.text = "Disconnected. Local library retained."
