@@ -98,6 +98,7 @@ class ReaderActivity : Activity() {
                 if (index == pages.lastIndex && chapter > 0) {
                     val library = Library(this)
                     library.save(media, maxOf(library.get(media.id)?.progress ?: 0, chapter))
+                    ProgressSync.completed(this, media, chapter)
                 }
             }
         }
