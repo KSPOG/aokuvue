@@ -320,7 +320,8 @@ class MainActivity : Activity() {
         }
         startActivity(android.content.Intent(this, PlayerActivity::class.java)
             .putExtra("media", entry.media.json().toString()).putExtra("episode", entry.number)
-            .putStringArrayListExtra("urls", arrayListOf(url)).putExtra("resumeNow", true))
+            .putStringArrayListExtra("urls", arrayListOf(url)).putExtra("resumeNow", true)
+            .putExtra("anikoto", ProviderPlayback(this).ownsStream(entry.media.id, entry.number, url)))
     }
 
     private fun openMedia(media: MediaTitle) {
