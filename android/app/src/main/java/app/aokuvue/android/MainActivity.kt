@@ -25,6 +25,8 @@ class MainActivity : Activity() {
     private val network = Executors.newSingleThreadExecutor()
     private val updateWorker = Executors.newSingleThreadExecutor()
     private var checkingUpdates = false
+    private var foreground = false
+    private val updatePreferences by lazy { UpdatePreferences(this) }
     private val images = Executors.newFixedThreadPool(3)
     private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -503,10 +505,17 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         ProgressSync.retry(this)
         if (detail != null) detail?.let { showDetail(it) }
         else if (screen == "LIBRARY") renderLibrary()
         else if (screen == "SETTINGS") renderSettings()
+        if (updatePreferences.enabled() && updatePreferences.due(System.currentTimeMillis())) checkUpdates(manual = false)
+    }
+
+    override fun onPause() {
+        foreground = false
+        super.onPause()
     }
 
     private fun renderLibrary() {
@@ -592,35 +601,56 @@ class MainActivity : Activity() {
         })
         list.addView(button("Global playback preferences") { globalPlaybackPreferences() })
         list.addView(label("Aokuvue Android • v" + installedVersion(), color = violet))
+        list.addView(Switch(this).apply {
+            text = "Automatically check for updates"
+            setTextColor(fg)
+            isChecked = updatePreferences.enabled()
+            setOnCheckedChangeListener { _, enabled ->
+                updatePreferences.setEnabled(enabled)
+                if (enabled && updatePreferences.due(System.currentTimeMillis())) checkUpdates(manual = false)
+            }
+        })
+        list.addView(label("Checks while the app is open, at most once every 24 hours after success.", 13f, muted))
         list.addView(button("Check for updates") { checkUpdates() })
         list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available. AniList account import and opt-in progress sync supported. Bundled anime provider pending.", color = muted))
     }
 
     private fun installedVersion(): String = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
 
-    private fun checkUpdates() {
-        if (checkingUpdates) return
+    private fun checkUpdates(manual: Boolean = true) {
+        if (checkingUpdates) {
+            if (manual) Toast.makeText(this, "Update check already running", Toast.LENGTH_SHORT).show()
+            return
+        }
         val version = installedVersion()
         val token = generation
         checkingUpdates = true
-        Toast.makeText(this, "Checking GitHub releases…", Toast.LENGTH_SHORT).show()
+        updatePreferences.recordAttempt(System.currentTimeMillis())
+        if (manual) Toast.makeText(this, "Checking GitHub releases…", Toast.LENGTH_SHORT).show()
         updateWorker.execute {
             val result = runCatching { AndroidUpdates.check(version) }
             runOnUiThread {
                 checkingUpdates = false
-                if (destroyed || generation != token || isFinishing) return@runOnUiThread
+                if (destroyed || isFinishing) return@runOnUiThread
+                if (result.isSuccess) updatePreferences.recordSuccess()
+                if (!foreground || (manual && generation != token) || (!manual && !updatePreferences.enabled())) return@runOnUiThread
                 result.onSuccess { release ->
                     if (release == null) {
+                        if (!manual) return@onSuccess
                         AlertDialog.Builder(this).setTitle("No newer Android release found")
                             .setMessage("Installed version: " + version).setPositiveButton("OK", null).show()
                     } else {
+                        if (!manual && !updatePreferences.shouldPrompt(release.version)) return@onSuccess
                         AlertDialog.Builder(this).setTitle("Aokuvue v" + release.version + " available")
                             .setMessage("Installed: " + version + "\nAvailable: " + release.version + "\nDownload the signed APK from GitHub and install it using Android's package installer.")
                             .setPositiveButton("Download APK") { _, _ -> openReleaseLink(release.apk) }
                             .setNeutralButton("Release details") { _, _ -> openReleaseLink(release.page) }
-                            .setNegativeButton("Later", null).show()
+                            .setNegativeButton("Later", null)
+                            .apply { if (!manual) setNeutralButton("Skip this version") { _, _ -> updatePreferences.dismiss(release.version) } }
+                            .show()
                     }
                 }.onFailure {
+                    if (!manual) return@onFailure
                     AlertDialog.Builder(this).setTitle("Update check failed")
                         .setMessage("Could not check GitHub releases. Try again or open the release page.")
                         .setPositiveButton("Open releases") { _, _ -> openReleaseLink("https://github.com/KSPOG/aokuvue/releases") }
