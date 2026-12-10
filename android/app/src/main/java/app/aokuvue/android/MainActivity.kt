@@ -25,6 +25,17 @@ class MainActivity : Activity() {
     private val network = Executors.newSingleThreadExecutor()
     private val updateWorker = Executors.newSingleThreadExecutor()
     private var checkingUpdates = false
+    private val sourceWorker = Executors.newSingleThreadExecutor()
+    private var checkingSources = false
+    private lateinit var sourceHeader: LinearLayout
+    private val sourceClock = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sourceTick = object : Runnable {
+        override fun run() {
+            if (!foreground || destroyed) return
+            refreshSourceHeader()
+            sourceClock.postDelayed(this, 30000L)
+        }
+    }
     private var foreground = false
     private val updatePreferences by lazy { UpdatePreferences(this) }
     private val images = Executors.newFixedThreadPool(3)
@@ -106,6 +117,9 @@ class MainActivity : Activity() {
             addView(label("AOKUVUE", 26f, violet).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(label("ANIME • MANGA", 10f, muted))
         })
+        sourceHeader = row()
+        root.addView(sourceHeader)
+        refreshSourceHeader()
         body = column()
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(row().apply {
@@ -121,6 +135,64 @@ class MainActivity : Activity() {
             }
         })
         setContentView(root)
+    }
+
+    private fun sourceColor(state: SourceHealth.Companion.State): Int = when (state) {
+        SourceHealth.Companion.State.REACHABLE -> Color.rgb(104, 220, 150)
+        SourceHealth.Companion.State.FAILED -> Color.rgb(255, 105, 105)
+        else -> Color.rgb(255, 170, 55)
+    }
+
+    private fun refreshSourceHeader() {
+        if (!::sourceHeader.isInitialized) return
+        val health = SourceHealth(this)
+        val now = System.currentTimeMillis()
+        sourceHeader.removeAllViews()
+        SourceHealth.Source.values().forEach { source ->
+            val reading = health.reading(source)
+            val state = SourceHealth.state(reading, now)
+            val description = source.label + ": " + state.label
+            sourceHeader.addView(label("● " + source.label, 12f, sourceColor(state)).apply {
+                contentDescription = description
+                tooltipText = description
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity).setTitle(source.label)
+                        .setMessage(description + "\n" + (reading?.let {
+                            "Last checked: " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.checkedAt))
+                        } ?: "No recorded request") + "\nCatalog status does not guarantee playback.")
+                        .setPositiveButton("Refresh sources") { _, _ -> refreshSources() }
+                        .setNegativeButton("Close", null).show()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+    }
+
+    private fun refreshSources() {
+        if (checkingSources) {
+            Toast.makeText(this, "Source refresh already running", Toast.LENGTH_SHORT).show()
+            return
+        }
+        checkingSources = true
+        Toast.makeText(this, "Checking catalog sources…", Toast.LENGTH_SHORT).show()
+        sourceWorker.execute {
+            val health = SourceHealth(applicationContext)
+            val checks = listOf<Pair<SourceHealth.Source, () -> Unit>>(
+                SourceHealth.Source.ANILIST to { Catalog().load("ANIME", "", 1); Unit },
+                SourceHealth.Source.ANIKOTO to { AnikotoSource().search("One Piece"); Unit },
+                SourceHealth.Source.MANGADEX to { MangaDex().search("One Piece"); Unit }
+            )
+            for ((source, check) in checks) {
+                if (Thread.currentThread().isInterrupted) break
+                health.record(source, runCatching { check() }.isSuccess)
+                runOnUiThread { if (!destroyed) refreshSourceHeader() }
+            }
+            runOnUiThread {
+                checkingSources = false
+                if (destroyed || !foreground) return@runOnUiThread
+                if (screen == "SETTINGS" && detail == null) renderSettings()
+                Toast.makeText(this, "Source refresh complete", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun showScreen(target: String, term: String) {
@@ -191,6 +263,8 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (destroyed || generation != token) return@runOnUiThread
                 loading = false
+                SourceHealth(this).record(SourceHealth.Source.ANILIST, result.isSuccess)
+                refreshSourceHeader()
                 result.onSuccess { data ->
                     loaded.addAll(data.titles.filterNot { title -> loaded.any { it.id == title.id } })
                     hasNext = data.hasNext
@@ -508,6 +582,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         foreground = true
+        sourceClock.removeCallbacks(sourceTick)
+        sourceTick.run()
         ProgressSync.retry(this)
         if (detail != null) detail?.let { showDetail(it) }
         else if (screen == "LIBRARY") renderLibrary()
@@ -517,6 +593,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         foreground = false
+        sourceClock.removeCallbacks(sourceTick)
         super.onPause()
     }
 
@@ -615,6 +692,7 @@ class MainActivity : Activity() {
         list.addView(label("Checks while the app is open, at most once every 24 hours after success.", 13f, muted))
         list.addView(button("Check for updates") { checkUpdates() })
         list.addView(label("Source connection status", 20f))
+        list.addView(button("Refresh sources") { refreshSources() })
         val health = SourceHealth(this)
         val now = System.currentTimeMillis()
         SourceHealth.Source.values().forEach { source ->
@@ -631,7 +709,7 @@ class MainActivity : Activity() {
                 list.addView(label("Last checked: " + checked, 12f, muted))
             }
         }
-        list.addView(label("Status reflects actual source discovery requests, not video playback. Results expire after 15 minutes; browse a source to update its status.", 13f, muted))
+        list.addView(label("Status reflects actual source discovery requests, not video playback. Results expire after 15 minutes; browse a source or refresh manually to update its status.", 13f, muted))
         list.addView(label("Catalog: AniList\nLibrary: local device storage\nDirect video and image sources supported. Catalog-linked providers available. AniList account import and opt-in progress sync supported. Anikoto direct streams supported; embedded-player resolution remains limited.", color = muted))
     }
 
@@ -717,6 +795,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         destroyed = true
         generation++
+        sourceClock.removeCallbacks(sourceTick)
+        sourceWorker.shutdownNow()
         updateWorker.shutdownNow()
         network.shutdownNow()
         images.shutdownNow()
