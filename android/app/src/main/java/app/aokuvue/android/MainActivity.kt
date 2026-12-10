@@ -24,7 +24,9 @@ class MainActivity : Activity() {
     private lateinit var library: Library
     private val network = Executors.newSingleThreadExecutor()
     private val images = Executors.newFixedThreadPool(3)
-    private val cache = LruCache<String, Bitmap>(24)
+    private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
     private val bg by lazy { getColor(R.color.aokuvue_background) }
     private val panel by lazy { getColor(R.color.aokuvue_surface) }
     private val fg by lazy { getColor(R.color.aokuvue_text) }
@@ -190,14 +192,15 @@ class MainActivity : Activity() {
         val previous = scroll?.takeIf { it.parent == body }?.scrollY ?: 0
         val list = contentScroll()
         list.addView(label(if (search.isBlank()) "Trending" else "Search results", 21f))
-        loaded.chunked(2).forEach { group ->
+        val columns = (resources.configuration.screenWidthDp / 170).coerceIn(2, 6)
+        loaded.chunked(columns).forEach { group ->
             list.addView(row().apply {
                 group.forEach { media ->
                     addView(tile(media), LinearLayout.LayoutParams(0, -2, 1f).apply {
                         setMargins(dp(4), dp(4), dp(4), dp(4))
                     })
                 }
-                if (group.size == 1) addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
+                repeat(columns - group.size) { addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f)) }
             })
         }
         if (loading) list.addView(label("Loading…", color = muted))
@@ -219,7 +222,7 @@ class MainActivity : Activity() {
             loadCover(media.cover, this)
         }, LinearLayout.LayoutParams(-1, dp(180)))
         addView(label(media.title, 15f).apply { maxLines = 2; minLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-        addView(label(media.format, 12f, muted))
+        addView(label(listOf(media.format, if (media.score > 0) media.score.toString() + "%" else "").filter { it.isNotBlank() }.joinToString(" • "), 12f, muted))
         setOnClickListener { showDetail(media) }
     }
 
@@ -232,7 +235,22 @@ class MainActivity : Activity() {
                 try {
                     connection.connectTimeout = 8000
                     connection.readTimeout = 12000
-                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                    connection.inputStream.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            require(out.size() + n <= 8 * 1024 * 1024) { "Cover too large" }
+                            out.write(buffer, 0, n)
+                        }
+                        val bytes = out.toByteArray()
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        var sample = 1
+                        while (bounds.outWidth / sample > 768 || bounds.outHeight / sample > 1024) sample *= 2
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                    }
                 } finally { connection.disconnect() }
             }.getOrNull()
             if (bitmap != null) {
@@ -288,6 +306,18 @@ class MainActivity : Activity() {
             startActivity(android.content.Intent(this, SourcesActivity::class.java).putExtra("media", media.json().toString()))
         })
         list.addView(label("Direct HTTPS links play natively. Catalog provider pages open externally.", color = muted))
+    }
+
+    private fun resumeAnime(entry: History.Entry) {
+        val prefs = MediaPreferences(this)
+        val url = prefs.lastUri(entry.media.id, entry.number)
+        if (!EpisodeCatalog.validHttps(url)) {
+            openMedia(entry.media)
+            return
+        }
+        startActivity(android.content.Intent(this, PlayerActivity::class.java)
+            .putExtra("media", entry.media.json().toString()).putExtra("episode", entry.number)
+            .putStringArrayListExtra("urls", arrayListOf(url)).putExtra("resumeNow", true))
     }
 
     private fun openMedia(media: MediaTitle) {
@@ -378,7 +408,7 @@ class MainActivity : Activity() {
                 val progress = if (type == "ANIME") "Episode " + entry.number + " • " + (entry.position / 60000) + " min"
                     else "Chapter " + entry.label + " • Page " + (entry.position + 1)
                 list.addView(button(entry.media.title + " • " + progress) {
-                    if (type == "ANIME") openMedia(entry.media)
+                    if (type == "ANIME") resumeAnime(entry)
                     else if (entry.chapterId.isNotBlank()) startActivity(android.content.Intent(this, MangaSourcesActivity::class.java)
                         .putExtra("media", entry.media.json().toString()).putExtra("resumeChapterId", entry.chapterId)
                         .putExtra("resumeChapterLabel", entry.label))
