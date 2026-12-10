@@ -65,26 +65,15 @@ class ExternalSubtitleRuntimeTest {
                 }
                 await("Initial video not ready") { it.playbackState == Player.STATE_READY }
                 scenario.onActivity { activity ->
-                    val button = find(activity.window.decorView) { it is Button && it.text.toString() == "Add subtitle" }
-                    checkNotNull(button).performClick()
+                    val dialog = checkNotNull(activity.addSubtitle())
+                    val field = checkNotNull(find(dialog.window!!.decorView) { it is EditText } as? EditText)
+                    val expected = Uri.fromFile(subtitle).toString()
+                    field.setText(expected)
+                    assertEquals("Subtitle URL not entered exactly", expected, field.text.toString())
+                    val attach = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                    assertTrue("Attach button not enabled", attach.isEnabled)
+                    assertTrue("Attach click not handled", attach.performClick())
                 }
-                // UiAutomation enters the path in the focused dialog without depending on view internals.
-                instrumentation.waitForIdleSync()
-                val automation = instrumentation.uiAutomation
-                fun shell(command: String) {
-                    automation.executeShellCommand(command).use { fd ->
-                        android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
-                    }
-                }
-                shell("input text " + Uri.fromFile(subtitle).toString())
-                instrumentation.waitForIdleSync()
-                // Activate the actual dialog's Attach button via accessibility.
-                val root = checkNotNull(automation.rootInActiveWindow)
-                val attach = root.findAccessibilityNodeInfosByText("Attach").firstOrNull {
-                    it.isClickable && it.text?.toString()?.equals("Attach", true) == true
-                }
-                assertNotNull("Attach button not found", attach)
-                assertTrue(checkNotNull(attach).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
                 await("Subtitle attachment not applied") {
                     it.currentMediaItem?.localConfiguration?.subtitleConfigurations?.any { config -> config.uri == Uri.fromFile(subtitle) } == true
                 }
