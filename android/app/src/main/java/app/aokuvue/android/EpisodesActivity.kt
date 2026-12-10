@@ -111,13 +111,15 @@ class EpisodesActivity : Activity() {
                         next++
                     }
                 }
-                val links = sequence.mapIndexed { i, item ->
-                    if (i == 0) first.url else EpisodeCatalog.ordered(item.variants.filter { it.language == first.language },
-                        first.language, settings.height(media.id), first.server).first().url
+                val selectedVariants = sequence.mapIndexed { i, item ->
+                    if (i == 0) first else EpisodeCatalog.ordered(item.variants.filter { it.language == first.language },
+                        first.language, settings.height(media.id), first.server).first()
                 }
+                val links = selectedVariants.map { it.url }
                 startActivity(Intent(this, PlayerActivity::class.java)
                     .putExtra("media", media.json().toString()).putExtra("episode", episode.number)
                     .putStringArrayListExtra("urls", ArrayList(links))
+                    .putExtra("playbackMetadata", org.json.JSONArray().apply { selectedVariants.forEach { put(it.metadata.json()) } }.toString())
                     .putExtra("fallbackPlan", org.json.JSONArray().apply {
                         sequence.forEachIndexed { index, item ->
                             put(org.json.JSONArray(EpisodeCatalog.ordered(item.variants.filter { it.language == first.language },
