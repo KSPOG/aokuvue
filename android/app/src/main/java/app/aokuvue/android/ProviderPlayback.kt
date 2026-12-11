@@ -37,7 +37,7 @@ class ProviderPlayback(context: Context) {
         prefs.edit().remove("url_" + id).remove("title_" + id).remove("server_" + id).remove("language_" + id).apply()
     }
     fun resolve(match: Match, number: Int, excluded: Set<String> = emptySet()): AnikotoSource.Resolved {
-        val source = AnikotoSource()
+        val source = ProviderExecution().anime
         val episode = source.episodes(match.series).firstOrNull { it.number == number }
             ?: error("Episode not available")
         val servers = source.servers(match.series, episode)
