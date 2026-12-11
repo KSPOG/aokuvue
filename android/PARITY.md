@@ -42,3 +42,14 @@ Test signed upgrade from prior release, navigation and rotation on phone/tablet,
 - Catalog density accounts for rail space and font scaling. Main title details survive recreation; scroll restoration is best effort while catalog results reload.
 - Shared system-bar and cutout padding applied to main, account, source browsers and reader. Player fullscreen behavior unchanged.
 - Three layout-policy unit tests added. Actual tablet rotation, large-font accessibility and physical-device acceptance remain unverified.
+
+## Android 0.51.0 provider parity audit
+
+Compared Windows SourceRegistry, SourceSelection, EpisodeNormalizer, PlaybackLanguage, EpisodeLanguageSelector, PlaybackResolution and TitleMatcher with Android provider selection and playback metadata.
+
+- Ported Roman installment recognition and edit-distance scoring while retaining explicit user confirmation and Unicode normalization.
+- Preserve same-URL distinct server/audio variants; reject fractional episode numbers rather than truncate them. Full fractional/special episode playback remains outstanding.
+- Preserve provider-declared default subtitle flags; native player honors them subject to track selection preferences.
+- Catalog playlists and fallback require supported direct media and compatible known audio. Unknown audio requires manual selection.
+- Four offline regressions added. Desktop encrypted embedded-player resolver is not ported. No new native source or live playback verification is claimed.
+- Desktop saved video/subtitle index parity, full provider directory destination parity, account registration and physical-device acceptance remain outstanding.

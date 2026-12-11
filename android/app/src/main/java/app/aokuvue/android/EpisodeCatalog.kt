@@ -57,7 +57,7 @@ class EpisodeCatalog : ConfiguredAnimeProvider<EpisodeCatalog.Episode> {
             val result = mutableMapOf<Int, MutableList<Variant>>()
             for (i in 0 until episodes.length()) {
                 val entry = episodes.optJSONObject(i) ?: continue
-                val number = entry.optInt("number")
+                val number = entry.opt("number")?.toString()?.toIntOrNull() ?: continue
                 if (number < 1 || (media.count > 0 && number > media.count)) continue
                 val variants = entry.optJSONArray("variants") ?: continue
                 for (j in 0 until minOf(variants.length(), 50)) {
@@ -69,10 +69,10 @@ class EpisodeCatalog : ConfiguredAnimeProvider<EpisodeCatalog.Episode> {
                         item.optString("server", "Default"), language, item.optInt("height").coerceAtLeast(0), PlaybackMetadata.parse(item)))
                 }
             }
-            return result.entries.sortedBy { it.key }.map { Episode(it.key, it.value.distinctBy { v -> v.url }) }
+            return result.entries.sortedBy { it.key }.map { Episode(it.key, it.value.distinctBy { v -> Triple(v.url, v.language, v.server) }) }
         }
         fun ordered(variants: List<Variant>, language: String, height: Int, server: String): List<Variant> =
-            variants.sortedWith(compareBy<Variant> { if (it.language == language) 0 else 1 }
+            variants.sortedWith(compareBy<Variant> { if (it.language.equals(language, true) || (CompatibleFallback.audio(language) != null && CompatibleFallback.audio(it.language) == CompatibleFallback.audio(language))) 0 else 1 }
                 .thenBy { if (height == 0 || it.height == 0 || it.height <= height) 0 else 1 }
                 .thenBy { if (server.isBlank() || it.server == server) 0 else 1 }
                 .thenByDescending { it.height })
