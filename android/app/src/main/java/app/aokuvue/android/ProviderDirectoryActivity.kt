@@ -1,0 +1,113 @@
+package app.aokuvue.android
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.graphics.Color
+import android.widget.*
+import java.util.concurrent.Executors
+
+class ProviderDirectoryActivity : Activity() {
+    private val worker = Executors.newSingleThreadExecutor()
+    private val directory = ProviderDirectory()
+    private lateinit var kind: SourceKind
+    private var media: MediaTitle? = null
+    private lateinit var status: TextView
+    private lateinit var results: LinearLayout
+    private lateinit var refreshButton: Button
+    private var snapshot = ProviderDirectory.Snapshot(emptyList(), false)
+    private var destroyed = false
+    private var refreshing = false
+    private var nativeOnly = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        kind = runCatching { SourceKind.valueOf(intent.getStringExtra("kind").orEmpty()) }.getOrElse { return finish() }
+        media = intent.getStringExtra("media")?.let { runCatching { MediaTitle.fromSaved(org.json.JSONObject(it)) }.getOrNull() }
+        if (media?.type != kind.name) media = null
+        val file = if (kind == SourceKind.ANIME) "provider-directory-anime.json" else "provider-directory-manga.json"
+        snapshot = ProviderDirectory.Snapshot(runCatching {
+            assets.open(file).bufferedReader().use { ProviderDirectory.parseJson(it.readText()) }
+        }.getOrDefault(emptyList()), false)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.aokuvue_background))
+            val padding = (12 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding)
+        }
+        root.addView(label(if (kind == SourceKind.ANIME) "Anime provider directory" else "Manga provider directory", 22f))
+        root.addView(button("Back") { finish() })
+        status = label("")
+        root.addView(status)
+        refreshButton = button("Refresh directory") { refresh() }
+        root.addView(refreshButton)
+        root.addView(Switch(this).apply {
+            text = "Native integrations only"
+            setTextColor(Color.WHITE)
+            setOnCheckedChangeListener { _, checked -> nativeOnly = checked; render() }
+        })
+        root.addView(label("Directory ranks are recommendations, not verified playback or reading availability.", 13f))
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(ScrollView(this).apply { addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        render()
+    }
+
+    private fun label(value: String, size: Float = 16f) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(Color.WHITE)
+        setPadding(8, 8, 8, 8)
+    }
+
+    private fun button(value: String, action: () -> Unit) = Button(this).apply {
+        text = value
+        isAllCaps = false
+        setOnClickListener { action() }
+    }
+
+    private fun render() {
+        results.removeAllViews()
+        status.text = (if (snapshot.live) "Live directory" else "Bundled directory snapshot") + " • " + snapshot.entries.size + " entries"
+        val rows = directory.rank(kind, snapshot.entries).filter { !nativeOnly || it.native != null }
+        if (rows.isEmpty()) results.addView(label("No matching directory entries"))
+        rows.forEach { row ->
+            val access = if (row.native != null) "Native integration" else "Catalog only"
+            val suffix = if (row.entry.multiSource) " • Multi-source" else ""
+            val title = "#" + row.rank + " " + row.entry.name + " • " + access + suffix
+            val selectedMedia = media
+            val route = row.native?.route
+            if (selectedMedia != null && route in setOf(SourceRoute.ANIKOTO, SourceRoute.MANGADEX)) {
+                results.addView(button(title) {
+                    val activity = if (route == SourceRoute.ANIKOTO) AnikotoActivity::class.java else MangaSourcesActivity::class.java
+                    startActivity(Intent(this, activity).putExtra("media", selectedMedia.json().toString()))
+                })
+            } else results.addView(label(title))
+        }
+    }
+
+    private fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        refreshButton.isEnabled = false
+        status.text = "Refreshing directory…"
+        val previous = snapshot
+        worker.execute {
+            val updated = runCatching { directory.refresh(kind, previous) }.getOrDefault(previous)
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                snapshot = updated
+                refreshing = false
+                refreshButton.isEnabled = true
+                render()
+                if (updated === previous) Toast.makeText(this, "Refresh unavailable; retained previous snapshot.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        worker.shutdownNow()
+        super.onDestroy()
+    }
+}
