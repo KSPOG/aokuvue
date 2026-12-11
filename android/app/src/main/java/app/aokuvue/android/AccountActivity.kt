@@ -76,6 +76,7 @@ class AccountActivity : Activity() {
             })
         } else {
             root.addView(label("Connected account ID: " + vault.userId()))
+            root.addView(label("Library synchronisation"))
             root.addView(button("Refresh account profile") {
                 task("Loading profile…", { AniListAccount(token).viewer() }) { viewer ->
                     status.text = "Connected as " + viewer.name
@@ -108,6 +109,7 @@ class AccountActivity : Activity() {
                 isChecked = vault.autoSync()
                 setOnCheckedChangeListener { _, checked -> vault.setAutoSync(checked); if (checked) ProgressSync.retry(this@AccountActivity) }
             })
+            root.addView(label("Pending changes"))
             root.addView(button("Retry pending progress (" + SyncQueue(this).entries(vault.userId()).size + ")") {
                 ProgressSync.retry(this)
                 status.text = if (vault.autoSync()) "Retry requested. Reopen account settings to refresh pending count." else "Enable progress sync first."
@@ -127,11 +129,19 @@ class AccountActivity : Activity() {
                 ProgressSync.retry(this)
                 status.text = "Retry requested for explicitly confirmed deletions."
             })
+            root.addView(button("Refresh pending counts") { render() })
             root.addView(button("Disconnect account") {
-                SyncQueue(this).clear(vault.userId())
-                vault.clear()
-                render()
-                status.text = "Disconnected. Local library retained."
+                val queue = SyncQueue(this)
+                val id = vault.userId()
+                val pending = queue.entries(id).size + queue.manualEntries(id).size + queue.statuses(id).size + queue.deletions(id).size
+                android.app.AlertDialog.Builder(this).setTitle("Disconnect AniList?")
+                    .setMessage("Your local library will be retained. Disconnecting removes the saved token and discards " + pending + " queued changes on this device. Already synced changes are not undone.")
+                    .setPositiveButton("Disconnect") { _, _ ->
+                        vault.clear()
+                        queue.clear(id)
+                        render()
+                        status.text = "Disconnected. Local library retained."
+                    }.setNegativeButton("Cancel", null).show()
             })
         }
         setContentView(ScrollView(this).apply { addView(root) })
