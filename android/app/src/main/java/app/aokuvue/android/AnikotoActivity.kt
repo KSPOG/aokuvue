@@ -10,7 +10,7 @@ import java.util.concurrent.Executors
 
 class AnikotoActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private val source = ProviderExecution().anime
+    private val source by lazy { ProviderExecution.observed(applicationContext).anime }
     private lateinit var media: MediaTitle
     private lateinit var status: TextView
     private lateinit var list: LinearLayout

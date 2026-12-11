@@ -644,7 +644,7 @@ class PlayerActivity : Activity() {
                         if (resolved != null) selected = CompatibleFallback.Stream(resolved.url, resolved.metadata, candidate)
                     } else if (candidate == "episode_catalog" && canCatalog) {
                         val variant = runCatching {
-                            CompatibleFallback.selectCatalog(ProviderExecution().catalog.load(endpoint, media), number,
+                            CompatibleFallback.selectCatalog(ProviderExecution.observed(applicationContext).catalog.load(endpoint, media), number,
                                 sourceAudio, height, preferredServer, excluded)
                         }.getOrNull()
                         if (variant != null) selected = CompatibleFallback.Stream(variant.url, variant.metadata, candidate)

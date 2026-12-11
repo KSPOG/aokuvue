@@ -83,3 +83,37 @@ Compared Windows SourceRegistry, SourceSelection, EpisodeNormalizer, PlaybackLan
 
 - M4/M8: persist explicit video, audio and subtitle selections scoped to the exact stream; restore only uniquely matching supported fingerprints. Expose video tracks in the player and clear selections on series reset or video quality override. Changing stream URL requires a fresh explicit selection; full desktop per-source index parity remains outstanding.
 - M9: add two matching-policy unit tests; preserve existing 20 instrumentation tests and API 26/30/35 gates. Live playback, embedded providers, account reconciliation and physical-device acceptance remain outstanding.
+
+## Android 0.57.0 provider execution foundation
+
+Scope: repository-backed inspection of Windows AppContext.createSourceRegistry, SourceRegistry, AnimeSource and AnikotoAnimeSource, compared with Android SourceDirectory, ProviderExecution, AnikotoSource, MangaDex and EpisodeCatalog at baseline commit cc238142b571aa705f86cbf1881016d22c4c9bc5.
+
+### Provider capability comparison
+
+| Integration | Windows implementation | Android implementation | Remaining acceptance |
+|---|---|---|---|
+| Anikoto | Sole registered native Windows anime adapter; search, episode discovery, server discovery and embedded media resolution | Native search, episode discovery, server discovery, direct HTTPS media handling and Sub/Dub server selection | Verify live connectivity and redirect destination; authorized embedded playback; fractional and special episodes; subtitle and audio metadata parity |
+| MangaDex | Windows native manga execution not established by this scoped audit | Native API search, English chapter discovery and page URL retrieval | Live chapter and reader validation; broader language and numbering support |
+| Configured episode catalog | Equivalent Windows adapter not established by this scoped audit | Configurable HTTPS catalog keyed by exact AniList ID, direct media variants and subtitle metadata | Validate against authorized live catalogs |
+| AniList provider links | Tracking and external discovery functions are distinct from native anime execution | Catalog-only external provider links | Live catalog acceptance and destination parity |
+| Manual media | Full Windows manual-media parity not established by this scoped audit | Manual direct HTTPS media and reader inputs | Live authorized media and reader validation |
+| Additional directory entries | Directory metadata does not establish a registered native adapter | Not treated as native executable integrations merely because they appear in the directory | Verify each integration independently before enabling native execution |
+
+### Implementation changes
+
+- M4/M8: introduce an immutable native provider registry with explicit operation contracts, duplicate-ID rejection, media-kind validation, capability validation and configuration-aware eligibility.
+- M4/M8: separate registration metadata from execution interfaces while retaining typed compatibility accessors for existing activity routes. Additional adapters can be registered independently, but new production routes still require explicit integration.
+- M4/M8: connect per-title source eligibility to the execution registry without changing preference keys or explicit cross-provider recovery consent.
+- M4/M9: add operation-specific health readings for search, episode discovery, server discovery, resolution, chapter discovery, page retrieval and configured catalog loading.
+- M4/M9: preserve original provider results and exceptions while recording sanitized failure categories and timestamps. Cancellation and interruption do not overwrite existing provider outcomes. Existing catalog health readings remain compatible.
+- M9: add eight provider registry unit tests, six source health unit tests and three Android instrumentation tests. Preserve all existing tests and require exactly 23 successful instrumentation tests per emulator in the runtime runner.
+- No new native source, provider hostname, encrypted embedded-player resolver, authentication bypass or DRM bypass is introduced. Windows implementation remains unchanged.
+
+### Validation and limitations
+
+- Registration readiness means that an adapter and its configuration satisfy the local execution contract; it does not demonstrate current network availability or successful media playback.
+- A successful resolution or page-discovery operation does not establish that media actually played or that a chapter image rendered successfully.
+- Operation-specific diagnostics are persisted internally; expanded diagnostic UI exposure remains outstanding. Existing status indicators retain their prior behavior.
+- HTTP-specific error classification, live redirect verification, generic production routing, fractional episode support and cross-stream track preference restoration require further development.
+- The new regression tests require successful execution before merge. Retain Windows Build, Android Preview and independent API 26, 30 and 35 runtime checks as mandatory gates.
+- M4, M8 and M9 are advanced, not complete. Live provider acceptance, full Windows parity, account reconciliation, physical-device testing and signed upgrade acceptance remain outstanding. This version is not a stable-release acceptance claim.
