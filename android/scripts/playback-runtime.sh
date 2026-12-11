@@ -32,5 +32,5 @@ for attempt in $(seq 1 3); do
 done
 wait_for_device
 adb shell am instrument -w -r -e class app.aokuvue.android.PlaybackRuntimeTest,app.aokuvue.android.DeletionQueueTest,app.aokuvue.android.PlayerActivityRuntimeTest,app.aokuvue.android.SubtitleRuntimeTest,app.aokuvue.android.ExternalSubtitleRuntimeTest,app.aokuvue.android.MediaPreferencesRuntimeTest,app.aokuvue.android.SyncReconciliationTest,app.aokuvue.android.AccountSessionRuntimeTest,app.aokuvue.android.SourcePreferencesRuntimeTest app.aokuvue.android.test/androidx.test.runner.AndroidJUnitRunner | tee "$OUT/playback-instrumentation.txt"
-grep -Eq 'OK \(19 tests\)' "$OUT/playback-instrumentation.txt"
+grep -Eq 'OK \(20 tests\)' "$OUT/playback-instrumentation.txt"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "$OUT/playback-instrumentation.txt"; then exit 1; fi

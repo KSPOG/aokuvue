@@ -11,7 +11,7 @@ object EpisodeCoordinator {
         fetch: (AnikotoSource.Server) -> AnikotoSource.Resolved
     ): Selection {
         val candidates = ProviderSelection.servers(
-            servers.filter { language.isBlank() || it.language.equals(language, true) }, language, preferredServer)
+            servers.filter { language.isBlank() || ProviderSelection.matchesAudio(it.language, language) }, language, preferredServer)
         require(candidates.isNotEmpty()) { "No servers for the selected language" }
         var failed = 0
         var unsupported = 0

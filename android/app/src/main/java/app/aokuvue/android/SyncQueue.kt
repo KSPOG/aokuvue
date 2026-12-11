@@ -11,6 +11,8 @@ class SyncQueue(context: Context) {
     fun enqueue(account: Int, media: Int, progress: Int) = synchronized(lock) {
         require(account > 0 && media > 0 && progress > 0)
         if (isDeleted(account, media)) return@synchronized
+        val manual = manualEntries(account).firstOrNull { it.mediaId == media }
+        if (manual != null && progress <= manual.progress) return@synchronized
         val k = key(account, media)
         check(prefs.edit().putInt(k, maxOf(progress, prefs.getInt(k, 0))).commit()) { "Could not persist pending progress" }
     }

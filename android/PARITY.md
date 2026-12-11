@@ -71,3 +71,10 @@ Compared Windows SourceRegistry, SourceSelection, EpisodeNormalizer, PlaybackLan
 - M4/M8: compare replacement duration before resuming; restart for unknown duration or differences over two seconds, clamp seeks before end, and pause playback during alignment. This is a conservative heuristic, not verified content alignment. Lifecycle interruption during alignment may restart playback.
 - M7: guard queued account operations by session revision, keep explicit drain scoped to its initiating session, count pending operations atomically after import. Full cross-device conflict resolution and OAuth callback remain outstanding.
 - M9: add three timeline unit tests and one outbox instrumentation test; expect 19 instrumentation tests per emulator. Retain all compatibility gates. Live playback and physical devices remain unverified.
+
+## Android 0.55.0 directory and account/audio consistency
+
+- M2: provider directory scrolls as a whole so filters and result rows remain reachable on short screens.
+- M4/M8: normalize supported audio aliases in server ordering and resolution; preserve distinct audio variants with shared server references. Embedded provider playback remains outstanding.
+- M7: reject automatic queued progress at or below a pending explicit correction; expose atomic pending count in account UI. Full cross-device conflict resolution remains outstanding.
+- M9: add two provider audio unit tests and one account queue instrumentation test, expecting 20 instrumentation tests per API. Live provider and physical-device acceptance remain outstanding.

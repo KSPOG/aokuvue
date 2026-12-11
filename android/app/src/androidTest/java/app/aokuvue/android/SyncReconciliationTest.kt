@@ -8,6 +8,24 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SyncReconciliationTest {
+    @Test fun automaticProgressRespectsPendingCorrection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val queue = SyncQueue(context)
+        val account = 987654328
+        val media = 987654329
+        try {
+            queue.clear(account)
+            queue.enqueueManual(account, media, 8)
+            queue.enqueue(account, media, 7)
+            assertTrue(queue.entries(account).isEmpty())
+            queue.enqueue(account, media, 9)
+            assertEquals(9, queue.entries(account).single().progress)
+            assertEquals(8, queue.manualEntries(account).single().progress)
+        } finally {
+            queue.clear(account)
+        }
+    }
+
     @Test fun pendingCountIsScopedAndTracksReplacementAndDeletion() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val queue = SyncQueue(context)
