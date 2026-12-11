@@ -41,20 +41,9 @@ class ProviderPlayback(context: Context) {
         val episode = source.episodes(match.series).firstOrNull { it.number == number }
             ?: error("Episode not available")
         val servers = source.servers(match.series, episode)
-        val candidates = servers.filter { match.language.isBlank() || it.language.equals(match.language, true) }
-            .let { ProviderSelection.servers(it, match.language, match.server) }
-        var failed = 0
-        var unsupported = 0
-        var unchanged = 0
-        if (candidates.isEmpty()) error("No servers for the selected language")
-        for (server in candidates.take(5)) {
-            val resolved = runCatching { source.resolve(match.series, server) }.getOrNull()
-            if (resolved == null) { failed++; continue }
-            if (!isDirect(resolved.url, resolved.metadata.mimeType)) { unsupported++; continue }
-            if (resolved.url in excluded) { unchanged++; continue }
-            return resolved
-        }
-        error("No supported direct stream: " + failed + " request failures, " + unsupported + " unsupported responses, " + unchanged + " unchanged URLs")
+        return EpisodeCoordinator.resolve(servers, match.language, match.server, excluded) {
+            source.resolve(match.series, it)
+        }.resolved
     }
     companion object {
         fun validSeries(value: String): Boolean = runCatching {
