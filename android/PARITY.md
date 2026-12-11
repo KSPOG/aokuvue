@@ -78,3 +78,8 @@ Compared Windows SourceRegistry, SourceSelection, EpisodeNormalizer, PlaybackLan
 - M4/M8: normalize supported audio aliases in server ordering and resolution; preserve distinct audio variants with shared server references. Embedded provider playback remains outstanding.
 - M7: reject automatic queued progress at or below a pending explicit correction; expose atomic pending count in account UI. Full cross-device conflict resolution remains outstanding.
 - M9: add two provider audio unit tests and one account queue instrumentation test, expecting 20 instrumentation tests per API. Live provider and physical-device acceptance remain outstanding.
+
+## Android 0.56.0 exact track selection parity
+
+- M4/M8: persist explicit video, audio and subtitle selections scoped to the exact stream; restore only uniquely matching supported fingerprints. Expose video tracks in the player and clear selections on series reset or video quality override. Changing stream URL requires a fresh explicit selection; full desktop per-source index parity remains outstanding.
+- M9: add two matching-policy unit tests; preserve existing 20 instrumentation tests and API 26/30/35 gates. Live playback, embedded providers, account reconciliation and physical-device acceptance remain outstanding.

@@ -22,6 +22,8 @@ class PlayerActivity : Activity() {
     private lateinit var status: TextView
     private var lastPlaybackError: String? = null
     private lateinit var settings: MediaPreferences
+    private val exactTracks by lazy { TrackPreferences(this) }
+    private var restoringTracks = false
     private lateinit var media: MediaTitle
     private var episode = 1
     private var urls = emptyList<String>()
@@ -188,6 +190,7 @@ class PlayerActivity : Activity() {
             "Subtitles" to { chooseTrack(C.TRACK_TYPE_TEXT) },
             "Subtitle size" to { chooseSubtitleSize() },
             "Quality" to { chooseQuality() },
+            "Video tracks" to { chooseTrack(C.TRACK_TYPE_VIDEO) },
             "Playback speed" to { chooseSpeed() },
             "Automatic skipping" to { configureAutoSkip() },
             "Skip intro" to { skipMarker(true) },
@@ -272,6 +275,9 @@ class PlayerActivity : Activity() {
         p.setPlaybackSpeed(playbackSpeed)
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !settings.subtitles(media.id)).setPreferredTextLanguage(settings.subtitleLanguage(media.id)).build()
         p.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                restoreExactTracks(p, tracks)
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val previous = current
                 current = p.currentMediaItemIndex.coerceIn(0, urls.lastIndex)
@@ -495,26 +501,58 @@ class PlayerActivity : Activity() {
         else applyFullscreen()
     }
 
+    private fun trackScope(): String = playbackSource + "|" + urls.getOrNull(current).orEmpty()
+
+    private fun trackChoices(tracks: androidx.media3.common.Tracks, type: Int): List<Pair<androidx.media3.common.Tracks.Group, Int>> =
+        tracks.groups.filter { it.type == type }.flatMap { group ->
+            (0 until group.length).filter { group.isTrackSupported(it) }.map { group to it }
+        }
+
+    private fun trackSignature(group: androidx.media3.common.Tracks.Group, index: Int): String {
+        val format = group.getTrackFormat(index)
+        return org.json.JSONArray(listOf(format.id, format.label, format.language, format.sampleMimeType,
+            format.codecs, format.width, format.height, format.channelCount, format.sampleRate,
+            format.bitrate, format.roleFlags)).toString()
+    }
+
+    private fun restoreExactTracks(p: Player, tracks: androidx.media3.common.Tracks) {
+        if (restoringTracks || player !== p || urls.isEmpty()) return
+        val builder = p.trackSelectionParameters.buildUpon()
+        var changed = false
+        for (type in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT)) {
+            if (type == C.TRACK_TYPE_TEXT && !settings.subtitles(media.id)) continue
+            val saved = exactTracks.load(media.id, type, trackScope()) ?: continue
+            val choices = trackChoices(tracks, type)
+            val index = TrackPreferences.resolve(saved, choices.map { trackSignature(it.first, it.second) }) ?: continue
+            val (group, track) = choices[index]
+            val override = TrackSelectionOverride(group.mediaTrackGroup, track)
+            if (p.trackSelectionParameters.overrides[group.mediaTrackGroup] == override) continue
+            builder.clearOverridesOfType(type).setOverrideForType(override)
+            changed = true
+        }
+        if (changed) {
+            restoringTracks = true
+            try { p.trackSelectionParameters = builder.build() } finally { restoringTracks = false }
+        }
+    }
+
     private fun chooseTrack(type: Int) {
         val p = player ?: return
-        val choices = mutableListOf<Pair<androidx.media3.common.Tracks.Group, Int>>()
-        for (group in p.currentTracks.groups) {
-            if (group.type != type) continue
-            for (i in 0 until group.length) if (group.isTrackSupported(i)) choices.add(group to i)
-        }
+        val choices = trackChoices(p.currentTracks, type)
+        val scope = trackScope()
         val text = type == C.TRACK_TYPE_TEXT
         val labels = mutableListOf(if (text) "Off" else "Automatic")
         choices.forEach { (group, index) ->
             val format = group.getTrackFormat(index)
-            labels.add(listOfNotNull(format.label, format.language).distinct().joinToString(" • ").ifBlank { "Track " + labels.size })
+            labels.add(if (type == C.TRACK_TYPE_VIDEO && format.height > 0) format.height.toString() + "p • " + (format.bitrate.takeIf { it > 0 }?.let { (it / 1000).toString() + " kbps" } ?: "Video track " + labels.size) else listOfNotNull(format.label, format.language).distinct().joinToString(" • ").ifBlank { "Track " + labels.size })
         }
         if (choices.isEmpty() && !text) {
-            Toast.makeText(this, "No alternate audio tracks exposed by this stream.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No selectable tracks exposed by this stream.", Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this).setTitle(if (text) "Subtitles" else "Audio tracks")
+        AlertDialog.Builder(this).setTitle(when (type) { C.TRACK_TYPE_TEXT -> "Subtitles"; C.TRACK_TYPE_VIDEO -> "Video tracks"; else -> "Audio tracks" })
             .setItems(labels.toTypedArray()) { _, selected ->
-                if (player !== p) return@setItems
+                if (player !== p || trackScope() != scope) return@setItems
                 val builder = p.trackSelectionParameters.buildUpon().clearOverridesOfType(type)
                     .setTrackTypeDisabled(type, text && selected == 0)
                 if (selected > 0) {
@@ -525,7 +563,7 @@ class PlayerActivity : Activity() {
                         settings.setSubtitles(media.id, true, language)
                         builder.setPreferredTextLanguage(language)
                     }
-                    else if (!language.isNullOrBlank()) {
+                    else if (type == C.TRACK_TYPE_AUDIO && !language.isNullOrBlank()) {
                         settings.set(media.id, settings.autoplay(media.id), language, settings.height(media.id))
                         builder.setPreferredAudioLanguage(language)
                     }
@@ -533,6 +571,10 @@ class PlayerActivity : Activity() {
                     settings.setSubtitles(media.id, false, null)
                     builder.setPreferredTextLanguage(null)
                 }
+                if (selected > 0) {
+                    val (group, index) = choices[selected - 1]
+                    exactTracks.save(media.id, type, scope, TrackPreferences.Choice(selected - 1, trackSignature(group, index)))
+                } else exactTracks.clear(media.id, type)
                 p.trackSelectionParameters = builder.build()
             }.setNegativeButton("Cancel", null).show()
     }
@@ -544,6 +586,7 @@ class PlayerActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Video quality")
             .setSingleChoiceItems(labels.toTypedArray(), heights.indexOf(settings.height(media.id))) { dialog, index ->
                 val height = heights[index]
+                exactTracks.clear(media.id, C.TRACK_TYPE_VIDEO)
                 settings.set(media.id, settings.autoplay(media.id), settings.language(media.id), height)
                 if (player === p) p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
