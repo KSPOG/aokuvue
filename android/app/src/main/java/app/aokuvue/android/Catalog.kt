@@ -6,14 +6,18 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
 data class MediaTitle(val id: Int, val title: String, val type: String, val cover: String,
-    val description: String, val format: String, val status: String, val count: Int, val score: Int) {
+    val description: String, val format: String, val status: String, val count: Int, val score: Int, val aliases: List<String> = emptyList()) {
     fun json() = JSONObject().put("id", id).put("title", title).put("type", type)
         .put("cover", cover).put("description", description).put("format", format)
-        .put("status", status).put("count", count).put("score", score)
+        .put("status", status).put("count", count).put("score", score).put("aliases", JSONArray(aliases))
     companion object {
         fun fromSaved(o: JSONObject) = MediaTitle(o.getInt("id"), o.getString("title"),
             o.getString("type"), o.optString("cover"), o.optString("description"),
-            o.optString("format"), o.optString("status"), o.optInt("count"), o.optInt("score"))
+            o.optString("format"), o.optString("status"), o.optInt("count"), o.optInt("score"), readAliases(o.optJSONArray("aliases")))
+        private fun readAliases(array: JSONArray?): List<String> =
+            (0 until minOf(array?.length() ?: 0, 30)).mapNotNull { i ->
+                array?.optString(i)?.takeIf { it.isNotBlank() && it != "null" }?.take(500)
+            }.distinct()
         fun fromApi(o: JSONObject): MediaTitle {
             val t = o.getJSONObject("title")
             val title = listOf("english", "romaji", "native").map { t.optString(it, "") }
@@ -23,7 +27,7 @@ data class MediaTitle(val id: Int, val title: String, val type: String, val cove
                 o.optJSONObject("coverImage")?.optString("large", "") ?: "",
                 o.optString("description", "").let { if (it == "null") "" else it },
                 o.optString("format", "").replace('_', ' '), o.optString("status", "").replace('_', ' '),
-                o.optInt(if (type == "ANIME") "episodes" else "chapters"), o.optInt("averageScore"))
+                o.optInt(if (type == "ANIME") "episodes" else "chapters"), o.optInt("averageScore"), (listOf("english", "romaji", "native").map { t.optString(it) } + readAliases(o.optJSONArray("synonyms"))).filter { it.isNotBlank() && it != "null" && it != title }.distinct().take(30))
         }
     }
 }
@@ -38,7 +42,7 @@ class Catalog {
               Page(page: @page, perPage: 20) {
                 pageInfo { hasNextPage }
                 media(type: @type, search: @search, sort: @sort, isAdult: false) {
-                  id type title { english romaji native } coverImage { large }
+                  id type title { english romaji native } synonyms coverImage { large }
                   description(asHtml: false) format status episodes chapters averageScore
                 }
               }
