@@ -12,19 +12,22 @@ object ProgressSync {
         val app = context.applicationContext
         val vault = AccountToken(app)
         if (!vault.autoSync() || vault.userId() <= 0) return
-        val account = vault.userId()
-        // Persist before returning so process death cannot lose an accepted completion.
-        runCatching { SyncQueue(app).enqueue(account, media.id, progress) }
+        val session = vault.session() ?: return
+        // Persist under the same session guard as remote acknowledgements.
+        runCatching { vault.whileCurrent(session) {
+            if (vault.autoSync()) SyncQueue(app).enqueue(session.account, media.id, progress)
+        } }
             .onSuccess { worker.execute { drain(app) } }
             .onFailure { notifyFailure(app, "Could not queue AniList progress. Local library retained.") }
     }
     fun deleteTitle(context: Context, mediaId: Int) {
         val app = context.applicationContext
         val vault = AccountToken(app)
-        val account = vault.userId()
-        check(account > 0 && vault.read() != null) { "Connect AniList first" }
-        SyncQueue(app).enqueueDeletion(account, mediaId)
-        Library(app).remove(mediaId)
+        val session = vault.session() ?: error("Connect AniList first")
+        vault.whileCurrent(session) {
+            SyncQueue(app).enqueueDeletion(session.account, mediaId)
+            Library(app).remove(mediaId)
+        }
         worker.execute { drain(app) }
     }
     fun restoreTitle(context: Context, media: MediaTitle) {
@@ -36,24 +39,26 @@ object ProgressSync {
         require(progress >= 0 && (media.count <= 0 || progress <= media.count))
         val app = context.applicationContext
         val vault = AccountToken(app)
-        val account = vault.userId()
         if (upload) {
-            check(account > 0 && vault.read() != null) { "Connect AniList first" }
-            SyncQueue(app).enqueueManual(account, media.id, progress)
-        }
-        Library(app).save(media, progress)
+            val session = vault.session() ?: error("Connect AniList first")
+            vault.whileCurrent(session) {
+                SyncQueue(app).enqueueManual(session.account, media.id, progress)
+                Library(app).save(media, progress)
+            }
+        } else Library(app).save(media, progress)
         if (upload) worker.execute { drain(app) }
     }
     fun changeStatus(context: Context, media: MediaTitle, status: ListStatus, upload: Boolean) {
         val app = context.applicationContext
         val vault = AccountToken(app)
-        val account = vault.userId()
         if (upload) {
-            check(account > 0 && vault.read() != null) { "Connect AniList first" }
-            SyncQueue(app).enqueueStatus(account, media.id, status)
-        }
-        Library(app).setStatus(media, status)
-        if (upload && account > 0) worker.execute { drain(app) }
+            val session = vault.session() ?: error("Connect AniList first")
+            vault.whileCurrent(session) {
+                SyncQueue(app).enqueueStatus(session.account, media.id, status)
+                Library(app).setStatus(media, status)
+            }
+        } else Library(app).setStatus(media, status)
+        if (upload) worker.execute { drain(app) }
     }
     fun retry(context: Context) {
         val app = context.applicationContext
@@ -69,13 +74,10 @@ object ProgressSync {
                 val vault = AccountToken(app)
                 val session = vault.session() ?: error("Connect AniList first.")
                 val account = session.account
-                drain(app)
+                drain(app, session)
                 check(vault.isCurrent(session)) { "Account changed" }
-                val remaining = SyncQueue(app).snapshot(account)
-                val pending = remaining.statuses.size + remaining.exactProgress.size +
-                    SyncQueue(app).deletions(account).size + remaining.automaticProgress.size
                 pull(app, true, session) ?: error("Account unavailable")
-                pending
+                vault.whileCurrent(session) { SyncQueue(app).pendingCount(account) }
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post { callback(result) }
         }
@@ -111,9 +113,10 @@ object ProgressSync {
         if (result.isFailure) notifyFailure(app, "AniList library refresh failed. Local progress retained.")
         return result.getOrNull()
     }
-    private fun drain(app: Context) {
+    private fun drain(app: Context, expected: AccountToken.Session? = null) {
         val vault = AccountToken(app)
-        val session = vault.session() ?: return
+        val session = expected ?: vault.session() ?: return
+        if (!vault.isCurrent(session)) return
         val account = session.account
         val queue = SyncQueue(app)
         val pending = if (vault.autoSync()) queue.entries(account) else emptyList()

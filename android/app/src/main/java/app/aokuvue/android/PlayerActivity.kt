@@ -42,6 +42,8 @@ class PlayerActivity : Activity() {
     private var resolving = false
     private val recoveryAttempts = RecoveryBudget()
     private var recoveryInFlight: Int? = null
+    private data class Alignment(val index: Int, val url: String, val position: Long, val duration: Long, val play: Boolean)
+    private var pendingAlignment: Alignment? = null
     private val attemptedStreams = mutableMapOf<Int, MutableSet<String>>()
     private val markedEpisodes = mutableSetOf<Int>()
     private val advancedEpisodes = mutableSetOf<Int>()
@@ -49,7 +51,7 @@ class PlayerActivity : Activity() {
     private val skipTask = object : Runnable {
         override fun run() {
             player?.let { p ->
-                if (p.isPlaying && !resolving) {
+                if (p.isPlaying && !resolving && pendingAlignment == null) {
                     if (settings.autoMarkWatched() && WatchPolicy.reached(p.currentPosition, p.duration, settings.watchPercentage())) markWatched(current)
                     val entry = metadata[current]
                     val number = episode + current
@@ -73,7 +75,7 @@ class PlayerActivity : Activity() {
         }
     }
     private fun savePosition(p: Player) {
-        if (finishedEpisode == current || p.playbackState != Player.STATE_READY || p.currentPosition <= 0L) return
+        if (pendingAlignment != null || finishedEpisode == current || p.playbackState != Player.STATE_READY || p.currentPosition <= 0L) return
         val number = episode + current
         settings.remember(media.id, number, urls[current], p.currentPosition, metadata[current] ?: PlaybackMetadata())
         History(this).record(media, number, number.toString(), "", p.currentPosition, p.duration, false)
@@ -288,7 +290,18 @@ class PlayerActivity : Activity() {
                 if (playWhenReady && finishedEpisode == current) finishedEpisode = null
             }
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY && !resolving) updateStatus()
+                if (state == Player.STATE_READY && !resolving) {
+                    val alignment = pendingAlignment
+                    pendingAlignment = null
+                    if (alignment != null && alignment.index == current && alignment.url == urls[current]) {
+                        val target = RecoveryTimeline.resume(alignment.position, alignment.duration, p.duration)
+                        p.seekTo(current, target)
+                        settings.remember(media.id, episode + current, urls[current], target, metadata[current] ?: PlaybackMetadata())
+                        p.playWhenReady = alignment.play
+                        updateStatus()
+                        if (target == 0L && alignment.position > 0L) status.text = "Stream timeline changed; restart or seek manually."
+                    } else updateStatus()
+                }
                 if (state == Player.STATE_ENDED) {
                     completed(current)
                     finishedEpisode = current
@@ -297,6 +310,8 @@ class PlayerActivity : Activity() {
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
+                pendingAlignment?.let { p.playWhenReady = it.play }
+                pendingAlignment = null
                 lastPlaybackError = error.errorCodeName
                 val failed = attemptedStreams.getOrPut(current) { mutableSetOf() }
                 failed.add(urls[current])
@@ -306,13 +321,15 @@ class PlayerActivity : Activity() {
                     val alternate = alternates.removeFirst()
                     failed.add(alternate)
                     val resume = p.currentPosition.coerceAtLeast(0L)
+                    pendingAlignment = Alignment(current, alternate, resume, p.duration, p.playWhenReady)
+                    p.pause()
                     urls = urls.toMutableList().apply { set(current, alternate) }
                     metadata.remove(current)
                     fallbackMetadata[current]?.get(alternate)?.let { metadata[current] = it }
                     externalSubtitles.remove(current)
                     val item = buildItem(current, alternate)
                     p.replaceMediaItem(current, item)
-                    p.seekTo(current, resume)
+                    p.seekTo(current, 0L)
                     p.prepare()
                     status.text = "Trying alternate server…"
                 } else if (!resolving && resolveProvider(p, false)) {
@@ -563,6 +580,8 @@ class PlayerActivity : Activity() {
         val index = current
         val number = episode + index + (if (next) 1 else 0)
         val resume = if (next) 0L else p.currentPosition.coerceAtLeast(0L)
+        val priorDuration = p.duration
+        val priorPlay = p.playWhenReady
         if (!next && !recoveryAttempts.claim(number)) return false
         if (!next) recoveryInFlight = number
         val excluded = if (next) emptySet() else attemptedStreams[index].orEmpty() + urls[index]
@@ -626,9 +645,10 @@ class PlayerActivity : Activity() {
                         p.seekTo(urls.lastIndex, 0L)
                     } else {
                         urls = urls.toMutableList().apply { set(index, url) }
+                        pendingAlignment = Alignment(index, url, resume, priorDuration, priorPlay)
+                        p.pause()
                         p.replaceMediaItem(index, item)
-                        p.seekTo(index, resume)
-                        settings.remember(media.id, number, url, resume, resolved.metadata)
+                        p.seekTo(index, 0L)
                     }
                     p.prepare()
                     if (next) { finishedEpisode = null; p.play() }
@@ -712,7 +732,7 @@ class PlayerActivity : Activity() {
         outState.putString("playbackMetadata", org.json.JSONArray().apply { urls.indices.forEach { put(metadata[it]?.json() ?: org.json.JSONObject()) } }.toString())
         outState.putBoolean("fullscreen", fullscreen)
         outState.putFloat("speed", playbackSpeed)
-        outState.putBoolean("playing", player?.playWhenReady ?: resumeOnStart)
+        outState.putBoolean("playing", pendingAlignment?.play ?: player?.playWhenReady ?: resumeOnStart)
         outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
         outState.putInt("current", current)
         outState.putInt("finishedEpisode", finishedEpisode ?: -1)
@@ -741,12 +761,13 @@ class PlayerActivity : Activity() {
         if (resolving) advancedEpisodes.remove(episode + current)
         resolving = false
         player?.let {
-            resumeOnStart = it.playWhenReady && finishedEpisode != current
+            resumeOnStart = (pendingAlignment?.play ?: it.playWhenReady) && finishedEpisode != current
             resumePosition = if (finishedEpisode == current || it.playbackState == Player.STATE_ENDED) 0L else it.currentPosition.coerceAtLeast(0L)
             savePosition(it)
             playerView.player = null
             it.release()
         }
+        pendingAlignment = null
         player = null
         super.onStop()
     }
