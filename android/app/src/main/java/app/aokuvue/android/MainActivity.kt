@@ -67,7 +67,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         library = Library(this)
-        screen = savedInstanceState?.getString("screen") ?: "ANIME"
+        screen = AppearancePreferences.validScreen(savedInstanceState?.getString("screen") ?: AppearancePreferences(this).startupScreen())
         search = savedInstanceState?.getString("search") ?: ""
         libraryFilter = savedInstanceState?.getString("libraryFilter") ?: "ALL"
         librarySort = savedInstanceState?.getString("librarySort") ?: "TITLE"
@@ -280,11 +280,12 @@ class MainActivity : Activity() {
         val list = contentScroll()
         if (search.isBlank() && loaded.isNotEmpty()) list.addView(featured(loaded.first()))
         list.addView(label(if (search.isBlank()) "Trending" else "Search results", 21f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
-        val columns = (resources.configuration.screenWidthDp / 170).coerceIn(2, 6)
+        val compact = AppearancePreferences(this).compactCards()
+        val columns = AppearancePreferences.columns(resources.configuration.screenWidthDp, compact)
         loaded.chunked(columns).forEach { group ->
             list.addView(row().apply {
                 group.forEach { media ->
-                    addView(tile(media), LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    addView(tile(media, compact), LinearLayout.LayoutParams(0, -2, 1f).apply {
                         setMargins(dp(4), dp(4), dp(4), dp(4))
                     })
                 }
@@ -319,16 +320,16 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun tile(media: MediaTitle): LinearLayout = column().apply {
+    private fun tile(media: MediaTitle, compact: Boolean): LinearLayout = column().apply {
         setBackgroundResource(R.drawable.catalog_card)
-        val padding = resources.getDimensionPixelSize(R.dimen.card_padding)
+        val padding = if (compact) dp(4) else resources.getDimensionPixelSize(R.dimen.card_padding)
         setPadding(padding, padding, padding, padding)
         addView(ImageView(this@MainActivity).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             contentDescription = "Cover of ${media.title}"
             loadCover(media.cover, this)
-        }, LinearLayout.LayoutParams(-1, dp(180)))
-        addView(label(media.title, 15f).apply { maxLines = 2; minLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+        }, LinearLayout.LayoutParams(-1, dp(AppearancePreferences.coverHeight(compact))))
+        addView(label(media.title, if (compact) 13f else 15f).apply { maxLines = 2; minLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
         addView(label(listOf(media.format, if (media.score > 0) media.score.toString() + "%" else "").filter { it.isNotBlank() }.joinToString(" • "), 12f, muted))
         setOnClickListener { showDetail(media) }
     }
@@ -721,6 +722,7 @@ class MainActivity : Activity() {
         list.addView(button(if (AccountToken(this).userId() > 0) "Manage AniList account" else "Connect AniList account") {
             startActivity(android.content.Intent(this, AccountActivity::class.java))
         })
+        list.addView(button("Appearance and startup") { appearanceSettings() })
         list.addView(button("Global playback preferences") { globalPlaybackPreferences() })
         list.addView(button("Watch completion and seek controls") { watchPolicySettings() })
         list.addView(label("Aokuvue Android • v" + installedVersion(), color = violet))
@@ -829,6 +831,29 @@ class MainActivity : Activity() {
                 percent.clearFocus()
                 seek.clearFocus()
                 preferences.setWatchPolicy(mark.isChecked, percent.value, next.isChecked, seek.value)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun appearanceSettings() {
+        val preferences = AppearancePreferences(this)
+        val fields = column()
+        val screens = AppearancePreferences.screens
+        fields.addView(label("Startup screen"))
+        val startup = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Anime", "Manga", "Library", "Settings"))
+            setSelection(screens.indexOf(preferences.startupScreen()))
+        }
+        fields.addView(startup)
+        val compact = CheckBox(this).apply {
+            text = "Compact catalog cards"
+            setTextColor(fg)
+            isChecked = preferences.compactCards()
+        }
+        fields.addView(compact)
+        fields.addView(label("Startup preference applies to a new launch. Compact cards apply when browsing the catalog.", 13f, muted))
+        AlertDialog.Builder(this).setTitle("Appearance and startup").setView(fields)
+            .setPositiveButton("Save") { _, _ ->
+                preferences.save(screens[startup.selectedItemPosition], compact.isChecked)
             }.setNegativeButton("Cancel", null).show()
     }
 
