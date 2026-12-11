@@ -8,6 +8,33 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SyncReconciliationTest {
+    @Test fun pendingCountIsScopedAndTracksReplacementAndDeletion() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val queue = SyncQueue(context)
+        val account = 987654325
+        val other = 987654326
+        val media = 987654327
+        try {
+            queue.clear(account)
+            queue.clear(other)
+            queue.enqueue(account, media, 4)
+            queue.enqueue(account, media, 7)
+            queue.enqueue(other, media, 2)
+            assertEquals(1, queue.pendingCount(account))
+            queue.enqueueManual(account, media, 0)
+            queue.enqueueStatus(account, media, ListStatus.PAUSED)
+            assertEquals(2, queue.pendingCount(account))
+            queue.enqueueDeletion(account, media)
+            assertEquals(1, queue.pendingCount(account))
+            queue.acknowledgeDeletion(account, queue.deletions(account).single())
+            assertEquals(0, queue.pendingCount(account))
+            assertEquals(1, queue.pendingCount(other))
+        } finally {
+            queue.clear(account)
+            queue.clear(other)
+        }
+    }
+
     @Test fun queuedProgressAndExplicitCorrectionsSurviveRemoteRefresh() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val account = 987654321
