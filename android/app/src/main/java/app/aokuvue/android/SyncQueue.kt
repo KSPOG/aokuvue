@@ -117,5 +117,8 @@ class SyncQueue(context: Context) {
             manualEntries(account).associate { it.mediaId to it.progress },
             hiddenIds(account), entries(account).associate { it.mediaId to it.progress })
     }
+    fun pendingCount(account: Int): Int = synchronized(lock) {
+        statuses(account).size + manualEntries(account).size + deletions(account).size + entries(account).size
+    }
     companion object { private val lock = Any() }
 }
