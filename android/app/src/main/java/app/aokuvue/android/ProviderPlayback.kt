@@ -5,6 +5,8 @@ import java.net.URI
 
 /** Only direct HTTPS media responses are eligible for native playback. */
 class ProviderPlayback(context: Context) {
+    private val appContext = context.applicationContext
+    private val execution by lazy { ProviderExecution.observed(appContext) }
     private val prefs = context.getSharedPreferences("anikoto_matches", Context.MODE_PRIVATE)
     data class Match(val series: AnikotoSource.Series, val server: String, val language: String)
     fun match(id: Int): Match? {
@@ -37,7 +39,7 @@ class ProviderPlayback(context: Context) {
         prefs.edit().remove("url_" + id).remove("title_" + id).remove("server_" + id).remove("language_" + id).apply()
     }
     fun resolve(match: Match, number: Int, excluded: Set<String> = emptySet()): AnikotoSource.Resolved {
-        val source = ProviderExecution().anime
+        val source = execution.anime
         val episode = source.episodes(match.series).firstOrNull { it.number == number }
             ?: error("Episode not available")
         val servers = source.servers(match.series, episode)

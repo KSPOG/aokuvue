@@ -191,8 +191,8 @@ class MainActivity : Activity() {
             val health = SourceHealth(applicationContext)
             val checks = listOf<Pair<SourceHealth.Source, () -> Unit>>(
                 SourceHealth.Source.ANILIST to { Catalog().load("ANIME", "", 1); Unit },
-                SourceHealth.Source.ANIKOTO to { AnikotoSource().search("One Piece"); Unit },
-                SourceHealth.Source.MANGADEX to { MangaDex().search("One Piece"); Unit }
+                SourceHealth.Source.ANIKOTO to { ProviderExecution.observed(applicationContext).anime.search("One Piece"); Unit },
+                SourceHealth.Source.MANGADEX to { ProviderExecution.observed(applicationContext).manga.search("One Piece"); Unit }
             )
             for ((source, check) in checks) {
                 if (Thread.currentThread().isInterrupted) break

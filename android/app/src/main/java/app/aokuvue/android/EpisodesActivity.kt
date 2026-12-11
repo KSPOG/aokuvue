@@ -9,7 +9,7 @@ import java.util.concurrent.Executors
 
 class EpisodesActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private val api = ProviderExecution().catalog
+    private val api by lazy { ProviderExecution.observed(applicationContext).catalog }
     private lateinit var media: MediaTitle
     private lateinit var preferences: android.content.SharedPreferences
     private lateinit var endpoint: EditText
