@@ -102,7 +102,7 @@ class EpisodesActivity : Activity() {
                 val first = variants[selected]
                 preferences.edit().putString("server_" + media.id, first.server).apply()
                 val sequence = mutableListOf(episode)
-                if (settings.autoplay(media.id)) {
+                if (settings.autoNext(media.id)) {
                     var next = episode.number + 1
                     while (sequence.size < 100) {
                         val found = episodes.firstOrNull { it.number == next } ?: break
@@ -118,6 +118,7 @@ class EpisodesActivity : Activity() {
                 val links = selectedVariants.map { it.url }
                 startActivity(Intent(this, PlayerActivity::class.java)
                     .putExtra("media", media.json().toString()).putExtra("episode", episode.number)
+                    .putExtra("catalogPlayback", true).putExtra("sourceAudio", first.language)
                     .putStringArrayListExtra("urls", ArrayList(links))
                     .putExtra("playbackMetadata", org.json.JSONArray().apply { selectedVariants.forEach { put(it.metadata.json()) } }.toString())
                     .putExtra("fallbackMetadata", org.json.JSONArray().apply {
