@@ -10,7 +10,7 @@ data class PlaybackMetadata(
     val outro: Interval? = null,
     val mimeType: String? = null
 ) {
-    data class Subtitle(val url: String, val label: String, val language: String?)
+    data class Subtitle(val url: String, val label: String, val language: String?, val defaultTrack: Boolean = false)
     data class Interval(val start: Long, val end: Long) {
         fun target(position: Long, duration: Long): Long? =
             if (duration > 0 && position >= start && position < end && end <= duration) end else null
@@ -18,7 +18,7 @@ data class PlaybackMetadata(
     fun json(): JSONObject = JSONObject().apply {
         mimeType?.let { put("mimeType", it) }
         put("subtitles", JSONArray().apply {
-            subtitles.forEach { track -> put(JSONObject().put("url", track.url).put("label", track.label).put("language", track.language)) }
+            subtitles.forEach { track -> put(JSONObject().put("url", track.url).put("label", track.label).put("language", track.language).put("default", track.defaultTrack)) }
         })
         intro?.let { put("intro", JSONObject().put("startMs", it.start).put("endMs", it.end)) }
         outro?.let { put("outro", JSONObject().put("startMs", it.start).put("endMs", it.end)) }
@@ -31,7 +31,7 @@ data class PlaybackMetadata(
                 val url = item.optString("url")
                 if (SubtitleSource.mime(url) == null) return@mapNotNull null
                 Subtitle(url, item.optString("label", "Subtitle").take(100),
-                    item.optString("language", "").take(20).ifBlank { null })
+                    item.optString("language", "").take(20).ifBlank { null }, item.optBoolean("default", false))
             }.distinctBy { it.url }
             fun interval(name: String): Interval? {
                 val item = root.optJSONObject(name) ?: return null
