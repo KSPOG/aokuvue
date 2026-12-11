@@ -7,7 +7,7 @@ import javax.net.ssl.HttpsURLConnection
 
 /** Directory listings are informational. Only registered native integrations are actionable here. */
 class ProviderDirectory(private val registry: SourceDirectory = SourceDirectory()) {
-    data class Entry(val id: String, val name: String, val multiSource: Boolean)
+    data class Entry(val id: String, val name: String, val multiSource: Boolean, val licensed: Boolean = false)
     data class Ranked(val entry: Entry, val rank: Int, val native: SourceDescriptor?)
     data class Snapshot(val entries: List<Entry>, val live: Boolean)
 
@@ -55,6 +55,7 @@ class ProviderDirectory(private val registry: SourceDirectory = SourceDirectory(
     companion object {
         private val anchor = Regex("""<a\b[^>]*href\s*=\s*["']/s/([a-zA-Z0-9_-]+)["'][^>]*>(.*?)</a>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val animeSection = Regex("""Anime(?:\s|<[^>]+>)+Streaming(.*?)(?:Donghua(?:\s|<[^>]+>)+Streaming|Manga(?:\s|<[^>]+>)+Reading)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val knownLicensed = setOf("crunchyroll", "netflix", "hidive", "hulu", "retrocrush", "oceanveilnet", "mangaplus", "bookwalker", "rakutenkobo")
         private val knownMulti = setOf("miruro", "anisnatch", "otakuu")
         private fun id(value: String) = value.trim().lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z0-9_-]{1,100}")) }
         private fun name(value: String) = value.replace(Regex("<[^>]+>"), " ")
@@ -68,7 +69,8 @@ class ProviderDirectory(private val registry: SourceDirectory = SourceDirectory(
                 val key = id(item.optString("id")) ?: return@mapNotNull null
                 val label = name(item.optString("title"))
                 if (label.isBlank()) return@mapNotNull null
-                Entry(key, label, item.optString("tags").lowercase(Locale.ROOT).contains("mult"))
+                val tags = item.optString("tags").lowercase(Locale.ROOT).split(Regex("[,;\\s]+"))
+                Entry(key, label, "mult" in tags, key in knownLicensed || "licensed" in tags)
             }.distinctBy { it.id }
         }
 
@@ -80,10 +82,21 @@ class ProviderDirectory(private val registry: SourceDirectory = SourceDirectory(
                 val body = it.groupValues[2]
                 val label = name(body)
                 if (label.isBlank()) return@mapNotNull null
-                Entry(key, label, key in knownMulti || body.contains("MULT", true))
+                Entry(key, label, key in knownMulti || body.contains("MULT", true), key in knownLicensed)
             }.distinctBy { it.id }.toList()
         }
 
-        fun merge(top: List<Entry>, low: List<Entry>): List<Entry> = (top + low).distinctBy { it.id }
+        fun merge(top: List<Entry>, low: List<Entry>): List<Entry> =
+            (top + low).groupBy { it.id }.values.map { group ->
+                group.first().copy(multiSource = group.any { it.multiSource }, licensed = group.any { it.licensed })
+            }
+
+        fun filter(rows: List<Ranked>, query: String, nativeOnly: Boolean, licensedOnly: Boolean): List<Ranked> {
+            val term = query.trim()
+            return rows.filter {
+                (!nativeOnly || it.native != null) && (!licensedOnly || it.entry.licensed) &&
+                    (term.isEmpty() || it.entry.name.contains(term, true) || it.entry.id.contains(term, true))
+            }
+        }
     }
 }
