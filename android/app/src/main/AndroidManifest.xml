@@ -11,6 +11,7 @@
         <activity android:name=".AccountActivity" android:exported="false" />
         <activity android:name=".AnikotoActivity" android:exported="false" />
         <activity android:name=".EpisodesActivity" android:exported="false" />
+        <activity android:name=".ProviderDirectoryActivity" android:exported="false" />
         <activity android:name=".SourcesActivity" android:exported="false" />
         <activity android:name=".MangaSourcesActivity" android:exported="false" />
         <activity android:name=".ReaderActivity" android:exported="false" />
