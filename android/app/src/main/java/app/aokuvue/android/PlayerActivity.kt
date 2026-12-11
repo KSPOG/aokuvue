@@ -40,12 +40,14 @@ class PlayerActivity : Activity() {
     private val recoveryAttempts = RecoveryBudget()
     private var recoveryInFlight: Int? = null
     private val attemptedStreams = mutableMapOf<Int, MutableSet<String>>()
+    private val markedEpisodes = mutableSetOf<Int>()
     private val advancedEpisodes = mutableSetOf<Int>()
     private val skippedMarkers = mutableSetOf<Pair<Int, Boolean>>()
     private val skipTask = object : Runnable {
         override fun run() {
             player?.let { p ->
                 if (p.isPlaying && !resolving) {
+                    if (settings.autoMarkWatched() && WatchPolicy.reached(p.currentPosition, p.duration, settings.watchPercentage())) markWatched(current)
                     val entry = metadata[current]
                     val number = episode + current
                     for (intro in listOf(true, false)) {
@@ -215,7 +217,8 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (!::playerView.isInitialized) return
-        val p = ExoPlayer.Builder(this).build()
+        val p = ExoPlayer.Builder(this).setSeekBackIncrementMs(WatchPolicy.seekInterval(settings.seekSeconds()))
+            .setSeekForwardIncrementMs(WatchPolicy.seekInterval(settings.seekSeconds())).build()
         player = p
         playerView.player = p
         val height = settings.height(media.id)
@@ -234,7 +237,7 @@ class PlayerActivity : Activity() {
                 current = p.currentMediaItemIndex.coerceIn(0, urls.lastIndex)
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && current != previous) {
                     completed(previous)
-                    if (!settings.autoplay(media.id)) p.pause()
+                    if (!settings.autoNext(media.id)) p.pause()
                 }
                 updateStatus()
             }
@@ -243,7 +246,7 @@ class PlayerActivity : Activity() {
                 if (state == Player.STATE_ENDED) {
                     completed(current)
                     val number = episode + current
-                    if (settings.autoplay(media.id) && (media.count <= 0 || number < media.count) && advancedEpisodes.add(number)) resolveProvider(p, true)
+                    if (settings.autoNext(media.id) && (media.count <= 0 || number < media.count) && advancedEpisodes.add(number)) resolveProvider(p, true)
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
@@ -552,9 +555,16 @@ class PlayerActivity : Activity() {
         val number = episode + index
         settings.remember(media.id, number, urls[index], 0L, metadata[index] ?: PlaybackMetadata())
         History(this).record(media, number, number.toString(), "", 0L, 0L, true)
+        if (settings.autoMarkWatched()) markWatched(index)
+    }
+
+    private fun markWatched(index: Int) {
+        val number = episode + index
+        if (!markedEpisodes.add(number)) return
         val library = Library(this)
         val prior = library.get(media.id)?.progress ?: 0
-        library.save(media, maxOf(prior, number))
+        if (prior >= number) return
+        library.save(media, number)
         ProgressSync.completed(this, media, number)
     }
 

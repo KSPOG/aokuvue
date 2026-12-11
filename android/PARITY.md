@@ -1,0 +1,30 @@
+# Android parity acceptance ledger — 0.43.0
+
+Scope: Windows AppConfig, source directory and Android feature inventory reviewed against main at 0.42.0. This is a scoped audit, not a claim of exhaustive parity.
+
+| Milestone | Evidence / implementation | Remaining acceptance |
+|---|---|---|
+| M1 | Native app, Gradle and CI | Maintain builds |
+| M2 | Dark navigation, detail cards, preferences | Desktop layout differences; physical-device accessibility and responsive UI |
+| M3 | AniList non-adult catalog, search, aliases | Live API smoke |
+| M4 | Native direct MP4/HLS/DASH; Anikoto discovery, configured catalog, recovery | Authorized embedded-provider integration, live source verification; fractional/special episodes |
+| M5 | MangaDex reader and manual pages | Live chapter verification |
+| M6 | Library, progress and activity | Regression coverage |
+| M7 | Encrypted token, import, outbox, global/series preferences, watch policy | Live account validation, OAuth callback/full reconciliation |
+| M8 | Shared source descriptors, anime/manga directory metadata, title matching and episode coordination | Full provider execution abstraction, embedded player, directory destination parity, Windows-only features |
+| M9 | Unit and API35 emulator instrumentation | API26/physical-device matrix, accessibility, actual network playback |
+| M10 | Signed GitHub prereleases | Stable release only after acceptance |
+
+## Playback settings comparison
+
+- Windows watched threshold defaults to 85%; Android defaults to 100% to preserve existing completion behavior. Configurable 50–100%.
+- Automatic marking defaults enabled; threshold measures timeline position, not cumulative viewing time.
+- Auto-next inherits autoplay until explicitly configured. When disabled, existing playlist transition pauses at the next item; it does not prevent the playlist index changing.
+- Seek increment configurable 5–60 seconds; default 10 seconds.
+- Windows startup tab, compact cards, subtitle size still outstanding.
+- Adult content remains outside Android's current non-adult catalog scope.
+- Directory entries are metadata, not individual native adapters. No unsupported provider access-control bypass is implemented.
+
+## Acceptance checklist before stable release
+
+Test signed upgrade from prior release, navigation and rotation on phone/tablet, authorized real streams with subtitles/audio and recovery, account import and explicit progress/status/delete reconciliation, manga reader and resume, preference persistence, error handling and source status. Record device/OS and actual outcomes; do not infer physical-device success from CI.
