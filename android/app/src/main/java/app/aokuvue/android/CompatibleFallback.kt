@@ -8,6 +8,9 @@ object CompatibleFallback {
         else -> null
     }
 
+    fun sameAudio(left: String, right: String): Boolean =
+        audio(left)?.let { it == audio(right) } ?: false
+
     fun selectCatalog(
         episodes: List<EpisodeCatalog.Episode>, number: Int, language: String,
         height: Int, preferredServer: String, excluded: Set<String>
