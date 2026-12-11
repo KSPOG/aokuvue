@@ -67,14 +67,14 @@ object ProgressSync {
         worker.execute {
             val result = runCatching {
                 val vault = AccountToken(app)
-                val account = vault.userId()
-                check(account > 0 && vault.read() != null) { "Connect AniList first." }
+                val session = vault.session() ?: error("Connect AniList first.")
+                val account = session.account
                 drain(app)
-                check(vault.userId() == account) { "Account changed" }
+                check(vault.isCurrent(session)) { "Account changed" }
                 val remaining = SyncQueue(app).snapshot(account)
                 val pending = remaining.statuses.size + remaining.exactProgress.size +
                     SyncQueue(app).deletions(account).size + remaining.automaticProgress.size
-                pull(app, true) ?: error("Account unavailable")
+                pull(app, true, session) ?: error("Account unavailable")
                 pending
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post { callback(result) }
@@ -88,21 +88,24 @@ object ProgressSync {
             android.os.Handler(android.os.Looper.getMainLooper()).post { callback(result) }
         }
     }
-    private fun pull(app: Context, force: Boolean): Int? {
+    private fun pull(app: Context, force: Boolean, expected: AccountToken.Session? = null): Int? {
         val vault = AccountToken(app)
-        val account = vault.userId()
-        if (account <= 0 || (!force && !vault.autoImport())) return null
+        val session = expected ?: vault.session() ?: return null
+        val account = session.account
+        if (!vault.isCurrent(session) || (!force && !vault.autoImport())) return null
         if (!force && !ProgressMerge.due(System.currentTimeMillis(), vault.lastImport())) return null
-        val token = vault.read() ?: return null
+        val token = session.token
         val result = runCatching {
             val api = AniListAccount(token)
             check(api.viewer().id == account) { "Account changed" }
             val remote = api.collection(account, "ANIME") + api.collection(account, "MANGA")
-            check(vault.userId() == account && vault.read() == token && (force || vault.autoImport())) { "Account or sync setting changed" }
-            val pending = SyncQueue(app).snapshot(account)
-            val count = Library(app).mergeRemote(remote, pending.statuses, pending.exactProgress, pending.hiddenIds, pending.automaticProgress)
-            vault.markImport(System.currentTimeMillis())
-            count
+            vault.whileCurrent(session) {
+                check(force || vault.autoImport()) { "Sync setting changed" }
+                val pending = SyncQueue(app).snapshot(account)
+                val count = Library(app).mergeRemote(remote, pending.statuses, pending.exactProgress, pending.hiddenIds, pending.automaticProgress)
+                vault.markImport(System.currentTimeMillis())
+                count
+            }
         }
         if (force) return result.getOrThrow()
         if (result.isFailure) notifyFailure(app, "AniList library refresh failed. Local progress retained.")
@@ -110,41 +113,41 @@ object ProgressSync {
     }
     private fun drain(app: Context) {
         val vault = AccountToken(app)
-        val account = vault.userId()
-        if (account <= 0) return
+        val session = vault.session() ?: return
+        val account = session.account
         val queue = SyncQueue(app)
         val pending = if (vault.autoSync()) queue.entries(account) else emptyList()
         val statuses = queue.statuses(account)
         val manual = queue.manualEntries(account)
         val deletions = queue.deletions(account)
         if (pending.isEmpty() && statuses.isEmpty() && manual.isEmpty() && deletions.isEmpty()) return
-        val token = vault.read() ?: return
+        val token = session.token
         val result = runCatching {
             val api = AniListAccount(token)
             check(api.viewer().id == account) { "Account changed" }
             for (entry in deletions) {
-                if (vault.userId() != account || vault.read() != token) return@runCatching
+                if (!vault.isCurrent(session)) return@runCatching
                 if (!queue.deletions(account).contains(entry)) continue
                 api.deleteEntry(account, entry.mediaId)
-                queue.acknowledgeDeletion(account, entry)
+                vault.whileCurrent(session) { queue.acknowledgeDeletion(account, entry) }
             }
             for (entry in statuses) {
-                if (vault.userId() != account || vault.read() != token) return@runCatching
+                if (!vault.isCurrent(session)) return@runCatching
                 if (queue.isDeleted(account, entry.mediaId) || !queue.statuses(account).contains(entry)) continue
                 api.pushStatus(entry.mediaId, entry.status)
-                queue.acknowledgeStatus(account, entry)
+                vault.whileCurrent(session) { queue.acknowledgeStatus(account, entry) }
             }
             for (entry in manual) {
-                if (vault.userId() != account || vault.read() != token) return@runCatching
+                if (!vault.isCurrent(session)) return@runCatching
                 if (queue.isDeleted(account, entry.mediaId) || !queue.manualEntries(account).contains(entry)) continue
                 api.pushExactProgress(account, entry.mediaId, entry.progress)
-                queue.acknowledgeManual(account, entry)
+                vault.whileCurrent(session) { queue.acknowledgeManual(account, entry) }
             }
             for (entry in pending) {
-                if (!vault.autoSync() || vault.userId() != account || vault.read() != token) break
+                if (!vault.autoSync() || !vault.isCurrent(session)) break
                 if (queue.isDeleted(account, entry.mediaId) || !queue.entries(account).contains(entry) || queue.manualEntries(account).any { it.mediaId == entry.mediaId }) continue
                 api.pushProgress(account, entry.mediaId, entry.progress)
-                queue.acknowledge(account, entry)
+                vault.whileCurrent(session) { queue.acknowledge(account, entry) }
             }
         }
         if (result.isFailure) notifyFailure(app, "AniList sync paused. Pending changes will be retried.")
