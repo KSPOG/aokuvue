@@ -9,7 +9,7 @@ import java.util.concurrent.Executors
 
 class MangaSourcesActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private val api = MangaDex()
+    private val api = ProviderExecution().manga
     private lateinit var media: MediaTitle
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
