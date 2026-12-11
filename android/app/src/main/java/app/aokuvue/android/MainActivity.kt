@@ -436,7 +436,14 @@ class MainActivity : Activity() {
             }
             list.addView(button(source.name + " • " + access) { openSource(source, media) })
         }
+        list.addView(button("Browse ranked provider directory") { openDirectory(kind, media) })
         list.addView(label("Native integrations require compatible media responses. Catalog links open externally.", color = muted))
+    }
+
+    private fun openDirectory(kind: SourceKind, media: MediaTitle? = null) {
+        val intent = android.content.Intent(this, ProviderDirectoryActivity::class.java).putExtra("kind", kind.name)
+        media?.let { intent.putExtra("media", it.json().toString()) }
+        startActivity(intent)
     }
 
     private fun openSource(source: SourceDescriptor, media: MediaTitle) {
@@ -701,6 +708,8 @@ class MainActivity : Activity() {
         })
         list.addView(label("Checks while the app is open, at most once every 24 hours after success.", 13f, muted))
         list.addView(button("Check for updates") { checkUpdates() })
+        list.addView(button("Anime provider directory") { openDirectory(SourceKind.ANIME) })
+        list.addView(button("Manga provider directory") { openDirectory(SourceKind.MANGA) })
         list.addView(label("Source connection status", 20f))
         list.addView(button("Refresh sources") { refreshSources() })
         val health = SourceHealth(this)
