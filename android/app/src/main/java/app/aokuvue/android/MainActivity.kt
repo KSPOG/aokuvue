@@ -428,14 +428,30 @@ class MainActivity : Activity() {
         list.addView(label("Sources", 20f, violet))
         val kind = if (media.type == "ANIME") SourceKind.ANIME else SourceKind.MANGA
         val endpoint = getSharedPreferences("episode_catalogs", MODE_PRIVATE).getString("endpoint_" + media.id, null)
-        SourceDirectory().forKind(kind).forEach { source ->
+        val directory = SourceDirectory()
+        val sourcePrefs = SourcePreferences(this, directory)
+        val preferred = sourcePrefs.preferred(media.id, kind, endpoint)
+        list.addView(button("Preferred source: " + (preferred?.name ?: "None")) {
+            val choices = SourcePreferences.eligible(directory, kind, endpoint)
+            val labels = listOf("None") + choices.map { it.name }
+            AlertDialog.Builder(this).setTitle("Preferred native source")
+                .setSingleChoiceItems(labels.toTypedArray(), choices.indexOfFirst { it.id == preferred?.id } + 1) { dialog, index ->
+                    sourcePrefs.set(media.id, kind, endpoint, choices.getOrNull(index - 1)?.id)
+                    dialog.dismiss()
+                    showDetail(media)
+                }.setNegativeButton("Cancel", null).show()
+        })
+        preferred?.let { chosen ->
+            list.addView(button("Open preferred source • " + chosen.name) { openSource(chosen, media) })
+        }
+        directory.forKind(kind).forEach { source ->
             val access = when {
                 !source.configured(endpoint) -> "Setup required"
                 source.access == SourceAccess.NATIVE -> "Native integration"
                 source.access == SourceAccess.CATALOG_ONLY -> "External provider links"
                 else -> "Manual HTTPS input"
             }
-            list.addView(button(source.name + " • " + access) { openSource(source, media) })
+            list.addView(button(source.name + " • " + access + if (source.id == preferred?.id) " • Preferred" else "") { openSource(source, media) })
         }
         list.addView(button("Browse ranked provider directory") { openDirectory(kind, media) })
         list.addView(label("Native integrations require compatible media responses. Catalog links open externally.", color = muted))
