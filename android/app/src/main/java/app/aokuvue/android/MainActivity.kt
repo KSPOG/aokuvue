@@ -8,7 +8,6 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.content.Context
 import android.widget.*
@@ -74,6 +73,11 @@ class MainActivity : Activity() {
         window.statusBarColor = bg
         window.navigationBarColor = bg
         showScreen(screen, search)
+        savedInstanceState?.getString("detail")?.let { raw ->
+            runCatching { MediaTitle.fromSaved(org.json.JSONObject(raw)) }.getOrNull()?.let { showDetail(it) }
+        }
+        val offset = savedInstanceState?.getInt("scrollOffset", 0) ?: 0
+        scroll?.let { view -> view.post { view.scrollTo(0, offset) } }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -81,6 +85,8 @@ class MainActivity : Activity() {
         outState.putString("search", search)
         outState.putString("libraryFilter", libraryFilter)
         outState.putString("librarySort", librarySort)
+        detail?.let { outState.putString("detail", it.json().toString()) }
+        outState.putInt("scrollOffset", scroll?.scrollY ?: 0)
         super.onSaveInstanceState(outState)
     }
 
@@ -95,6 +101,7 @@ class MainActivity : Activity() {
         text = value
         isAllCaps = false
         setTextColor(fg)
+        minimumHeight = dp(48)
         backgroundTintList = android.content.res.ColorStateList.valueOf(panel)
         setOnClickListener { action() }
     }
@@ -105,13 +112,7 @@ class MainActivity : Activity() {
         root = column().apply {
             setBackgroundColor(bg)
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            setOnApplyWindowInsetsListener { view, insets ->
-                if (android.os.Build.VERSION.SDK_INT >= 30) {
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                    view.setPadding(dp(12) + bars.left, dp(8) + bars.top, dp(12) + bars.right, dp(8) + bars.bottom)
-                }
-                insets
-            }
+            ScreenInsets.attach(this)
         }
         root.addView(row().apply {
             addView(label("AOKUVUE", 26f, violet).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -121,19 +122,31 @@ class MainActivity : Activity() {
         root.addView(sourceHeader)
         refreshSourceHeader()
         body = column()
-        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(row().apply {
+        val rail = ResponsiveLayout.useRail(resources.configuration.screenWidthDp, resources.configuration.fontScale)
+        val nav = if (rail) column() else row()
+        nav.apply {
             listOf("ANIME" to "Anime", "MANGA" to "Manga", "LIBRARY" to "Library", "SETTINGS" to "Settings").forEach { (key, title) ->
                 addView(button(title) { showScreen(key, "") }.apply {
                     backgroundTintList = null
                     setBackgroundResource(R.drawable.navigation_background)
                     setTextColor(getColorStateList(R.color.navigation_text))
                     isSelected = screen == key
+                    contentDescription = title + if (isSelected) ", selected" else ""
                     minWidth = 0
                     setPadding(dp(2), 0, dp(2), 0)
-                }, LinearLayout.LayoutParams(0, dp(48), 1f))
+                }, if (rail) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
             }
-        })
+        }
+        if (rail) {
+            root.addView(row().apply {
+                gravity = Gravity.TOP
+                addView(nav, LinearLayout.LayoutParams(dp(124), -1))
+                addView(body, LinearLayout.LayoutParams(0, -1, 1f))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+        } else {
+            root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(nav)
+        }
         setContentView(root)
     }
 
@@ -210,7 +223,8 @@ class MainActivity : Activity() {
             "LIBRARY" -> renderLibrary()
             "SETTINGS" -> renderSettings()
             else -> {
-                body.addView(row().apply {
+                val stacked = ResponsiveLayout.stackedControls(resources.configuration.screenWidthDp, resources.configuration.fontScale)
+                body.addView((if (stacked) column() else row()).apply {
                     query = EditText(this@MainActivity).apply {
                         setSingleLine()
                         hint = "Search ${if (screen == "ANIME") "anime" else "manga"}"
@@ -223,7 +237,7 @@ class MainActivity : Activity() {
                             if (action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { submitSearch(); true } else false
                         }
                     }
-                    addView(query, LinearLayout.LayoutParams(0, dp(52), 1f))
+                    addView(query, if (stacked) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
                     addView(button("Search") { submitSearch() })
                 })
                 renderCatalog()
@@ -281,7 +295,7 @@ class MainActivity : Activity() {
         if (search.isBlank() && loaded.isNotEmpty()) list.addView(featured(loaded.first()))
         list.addView(label(if (search.isBlank()) "Trending" else "Search results", 21f).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
         val compact = AppearancePreferences(this).compactCards()
-        val columns = AppearancePreferences.columns(resources.configuration.screenWidthDp, compact)
+        val columns = ResponsiveLayout.catalogColumns(resources.configuration.screenWidthDp, compact, resources.configuration.fontScale)
         loaded.chunked(columns).forEach { group ->
             list.addView(row().apply {
                 group.forEach { media ->
@@ -331,6 +345,8 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(AppearancePreferences.coverHeight(compact))))
         addView(label(media.title, if (compact) 13f else 15f).apply { maxLines = 2; minLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
         addView(label(listOf(media.format, if (media.score > 0) media.score.toString() + "%" else "").filter { it.isNotBlank() }.joinToString(" • "), 12f, muted))
+        isFocusable = true
+        contentDescription = media.title + ", open details"
         setOnClickListener { showDetail(media) }
     }
 
@@ -714,6 +730,8 @@ class MainActivity : Activity() {
                     addView(label(entry.media.type + " • " + (entry.status?.label?.plus(" • ") ?: "") + entry.progress + "/" + (if (entry.media.count > 0) entry.media.count.toString() else "?"), 12f, muted))
                     if (entry.media.count > 0) addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply { max = entry.media.count; progress = entry.progress.coerceIn(0, max) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
+                isFocusable = true
+                contentDescription = entry.media.title + ", progress " + entry.progress + ", open details"
                 setOnClickListener { showDetail(entry.media) }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }

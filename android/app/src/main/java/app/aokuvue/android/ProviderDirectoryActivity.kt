@@ -49,6 +49,7 @@ class ProviderDirectoryActivity : Activity() {
         root.addView(label("Directory ranks are recommendations, not verified playback or reading availability.", 13f))
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        ScreenInsets.attach(root)
         setContentView(root)
         render()
     }
@@ -63,6 +64,7 @@ class ProviderDirectoryActivity : Activity() {
     private fun button(value: String, action: () -> Unit) = Button(this).apply {
         text = value
         isAllCaps = false
+        minimumHeight = (48 * resources.displayMetrics.density + 0.5f).toInt()
         setOnClickListener { action() }
     }
 

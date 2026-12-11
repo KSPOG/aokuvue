@@ -50,6 +50,7 @@ class ReaderActivity : Activity() {
             addView(Button(this@ReaderActivity).apply { text = "Retry"; setOnClickListener { render() } })
             addView(Button(this@ReaderActivity).apply { text = "Done"; setOnClickListener { finish() } })
         })
+        ScreenInsets.attach(root)
         setContentView(root)
         render()
     }

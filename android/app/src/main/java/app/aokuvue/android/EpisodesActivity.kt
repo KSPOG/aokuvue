@@ -25,8 +25,9 @@ class EpisodesActivity : Activity() {
         preferences = getSharedPreferences("episode_catalogs", MODE_PRIVATE)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(13, 11, 22))
-            setPadding(16, 16, 16, 16)
+            setBackgroundColor(getColor(R.color.aokuvue_background))
+            val inset = (16 * resources.displayMetrics.density + 0.5f).toInt()
+            setPadding(inset, inset, inset, inset)
         }
         root.addView(label(media.title, 22f))
         root.addView(button("Back") { finish() })
@@ -42,6 +43,7 @@ class EpisodesActivity : Activity() {
         root.addView(status)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        ScreenInsets.attach(root)
         setContentView(root)
         if (endpoint.text.isNotBlank()) refresh()
     }
@@ -55,6 +57,7 @@ class EpisodesActivity : Activity() {
     private fun button(value: String, action: () -> Unit) = Button(this).apply {
         text = value
         isAllCaps = false
+        minimumHeight = (48 * resources.displayMetrics.density + 0.5f).toInt()
         setOnClickListener { action() }
     }
     private fun refresh() {

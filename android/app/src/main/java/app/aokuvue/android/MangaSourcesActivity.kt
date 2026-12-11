@@ -25,8 +25,9 @@ class MangaSourcesActivity : Activity() {
         media = runCatching { MediaTitle.fromSaved(org.json.JSONObject(raw)) }.getOrElse { return finish() }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(13, 11, 22))
-            setPadding(16, 16, 16, 16)
+            setBackgroundColor(getColor(R.color.aokuvue_background))
+            val inset = (16 * resources.displayMetrics.density + 0.5f).toInt()
+            setPadding(inset, inset, inset, inset)
         }
         root.addView(label("MangaDex • " + media.title, 22f))
         root.addView(button("Back") { if (selected == null) finish() else search(media.title) })
@@ -34,6 +35,7 @@ class MangaSourcesActivity : Activity() {
         root.addView(status)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        ScreenInsets.attach(root)
         setContentView(root)
         val resumeId = intent.getStringExtra("resumeChapterId").orEmpty()
         if (resumeId.isNotBlank()) {
@@ -49,6 +51,7 @@ class MangaSourcesActivity : Activity() {
     private fun button(value: String, action: () -> Unit) = Button(this).apply {
         text = value
         isAllCaps = false
+        minimumHeight = (48 * resources.displayMetrics.density + 0.5f).toInt()
         setOnClickListener { action() }
     }
     private fun <T> request(message: String, work: () -> T, success: (T) -> Unit, retry: () -> Unit) {
