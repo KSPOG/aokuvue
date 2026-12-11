@@ -49,6 +49,14 @@ class MediaPreferences(context: Context) {
     fun setSubtitles(id: Int, enabled: Boolean, language: String?) {
         prefs.edit().putBoolean("subtitles_" + id, enabled).putString("subtitle_language_" + id, language.orEmpty()).apply()
     }
+    fun autoMarkWatched(): Boolean = prefs.getBoolean("auto_mark_watched", true)
+    fun watchPercentage(): Int = prefs.getInt("watch_percentage", 100).coerceIn(50, 100)
+    fun autoNext(id: Int): Boolean = prefs.getBoolean("auto_next_episode", autoplay(id))
+    fun seekSeconds(): Int = prefs.getInt("seek_seconds", 10).coerceIn(5, 60)
+    fun setWatchPolicy(mark: Boolean, percentage: Int, autoNext: Boolean, seek: Int) {
+        prefs.edit().putBoolean("auto_mark_watched", mark).putInt("watch_percentage", percentage.coerceIn(50, 100))
+            .putBoolean("auto_next_episode", autoNext).putInt("seek_seconds", seek.coerceIn(5, 60)).apply()
+    }
     fun lastEpisode(id: Int) = prefs.getInt("last_episode_$id", 1)
     fun lastUri(id: Int, episode: Int) = prefs.getString("uri_${id}_$episode", "") ?: ""
     fun readerPage(id: Int, chapter: Int, source: String): Int =
