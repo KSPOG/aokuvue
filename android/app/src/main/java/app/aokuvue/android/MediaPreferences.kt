@@ -49,6 +49,8 @@ class MediaPreferences(context: Context) {
     fun setSubtitles(id: Int, enabled: Boolean, language: String?) {
         prefs.edit().putBoolean("subtitles_" + id, enabled).putString("subtitle_language_" + id, language.orEmpty()).apply()
     }
+    fun subtitleSize(): Int = prefs.getInt("subtitle_size", 20).coerceIn(12, 40)
+    fun setSubtitleSize(size: Int) { prefs.edit().putInt("subtitle_size", size.coerceIn(12, 40)).apply() }
     fun autoMarkWatched(): Boolean = prefs.getBoolean("auto_mark_watched", true)
     fun watchPercentage(): Int = prefs.getInt("watch_percentage", 100).coerceIn(50, 100)
     fun autoNext(id: Int): Boolean = prefs.getBoolean("auto_next_episode", autoplay(id))
