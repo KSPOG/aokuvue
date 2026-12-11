@@ -50,7 +50,7 @@ class ProviderPlayback(context: Context) {
         for (server in candidates.take(5)) {
             val resolved = runCatching { source.resolve(match.series, server) }.getOrNull()
             if (resolved == null) { failed++; continue }
-            if (!isDirect(resolved.url)) { unsupported++; continue }
+            if (!isDirect(resolved.url, resolved.metadata.mimeType)) { unsupported++; continue }
             if (resolved.url in excluded) { unchanged++; continue }
             return resolved
         }
@@ -62,9 +62,7 @@ class ProviderPlayback(context: Context) {
             uri.scheme == "https" && uri.host == "anikototv.to" && uri.userInfo == null &&
                 uri.path.startsWith("/watch/")
         }.getOrDefault(false)
-        fun isDirect(value: String): Boolean = runCatching {
-            val uri = URI(value)
-            EpisodeCatalog.validHttps(value) && listOf(".m3u8", ".mp4", ".mpd").any { uri.path.endsWith(it, true) }
-        }.getOrDefault(false)
+        fun isDirect(value: String, mimeType: String? = null): Boolean =
+            EpisodeCatalog.validHttps(value) && StreamFormat.resolve(value, mimeType) != null
     }
 }
