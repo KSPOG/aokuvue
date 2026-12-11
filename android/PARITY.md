@@ -35,3 +35,10 @@ Test signed upgrade from prior release, navigation and rotation on phone/tablet,
 - Direct HTTPS media only. Catalog variants with known resolution above the configured limit are excluded; unknown resolution uses player track constraints.
 - Two offline eligibility regression tests added. Live cross-provider switching and resumed stream timeline alignment are not verified; no embedded player resolution added.
 - Remaining release gates: native embedded-provider compatibility, live OAuth/account reconciliation, interface acceptance, physical devices, full desktop parity audit.
+
+## Android 0.50.0 responsive interface
+
+- Main navigation uses a rail at 720dp or wider with normal font scaling; narrow and large-text search controls stack.
+- Catalog density accounts for rail space and font scaling. Main title details survive recreation; scroll restoration is best effort while catalog results reload.
+- Shared system-bar and cutout padding applied to main, account, source browsers and reader. Player fullscreen behavior unchanged.
+- Three layout-policy unit tests added. Actual tablet rotation, large-font accessibility and physical-device acceptance remain unverified.
