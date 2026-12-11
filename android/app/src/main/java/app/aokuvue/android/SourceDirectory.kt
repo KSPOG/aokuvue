@@ -54,18 +54,18 @@ class SourceDirectory(descriptors: List<SourceDescriptor> = builtIns()) {
     companion object {
         fun builtIns(): List<SourceDescriptor> = listOf(
             SourceDescriptor("anikoto", "Anikoto", setOf(SourceKind.ANIME), SourceAccess.NATIVE,
-                SourceCapabilities(searchable = true, directPlayback = true, subtitles = true, audioTracks = true, dubSelection = true),
+                SourceCapabilities(searchable = true, directPlayback = true, dubSelection = true),
                 10, SourceRoute.ANIKOTO, domains = setOf("anikototv.to")),
             SourceDescriptor("mangadex", "MangaDex", setOf(SourceKind.MANGA), SourceAccess.NATIVE,
                 SourceCapabilities(searchable = true, chapterReading = true), 10, SourceRoute.MANGADEX,
                 domains = setOf("mangadex.org", "api.mangadex.org")),
             SourceDescriptor("episode_catalog", "Configured episode catalog", setOf(SourceKind.ANIME), SourceAccess.NATIVE,
-                SourceCapabilities(directPlayback = true, subtitles = true, audioTracks = true, dubSelection = true),
+                SourceCapabilities(directPlayback = true, subtitles = true, dubSelection = true),
                 20, SourceRoute.EPISODE_CATALOG, requiresEndpoint = true),
             SourceDescriptor("anilist", "AniList provider links", setOf(SourceKind.ANIME, SourceKind.MANGA), SourceAccess.CATALOG_ONLY,
                 SourceCapabilities(), 30, SourceRoute.LINKS, domains = setOf("anilist.co", "graphql.anilist.co")),
             SourceDescriptor("manual", "Direct HTTPS media", setOf(SourceKind.ANIME, SourceKind.MANGA), SourceAccess.MANUAL,
-                SourceCapabilities(directPlayback = true, chapterReading = true, subtitles = true, audioTracks = true),
+                SourceCapabilities(directPlayback = true, chapterReading = true, subtitles = true),
                 40, SourceRoute.MANUAL)
         )
     }
