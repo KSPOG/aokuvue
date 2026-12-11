@@ -47,12 +47,20 @@ class AccountActivity : Activity() {
         root.addView(status)
         val token = vault.read()
         if (token == null) {
+            if (vault.userId() > 0) root.addView(button("Forget unavailable account credentials") {
+                val account = vault.userId()
+                android.app.AlertDialog.Builder(this).setTitle("Forget account?")
+                    .setMessage("The saved token is unavailable. This discards pending changes for that account, but keeps your local library.")
+                    .setPositiveButton("Forget") { _, _ -> vault.clear(); SyncQueue(this).clear(account); render() }
+                    .setNegativeButton("Cancel", null).show()
+            })
             root.addView(label("Sign in using AniList's website, then paste the access token provided by AniList. Your password is never entered in Aokuvue."))
             root.addView(button("Open AniList authorization") {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://anilist.co/api/v2/oauth/authorize?client_id=48788&response_type=token"))) }
                     .onFailure { status.text = "Unable to open browser." }
             })
             val field = EditText(this).apply {
+                isSaveEnabled = false
                 hint = "AniList access token"
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setSingleLine()
@@ -66,9 +74,17 @@ class AccountActivity : Activity() {
                     status.text = "Enter a valid access token."
                 } else task("Verifying account…", {
                     val viewer = AniListAccount(value).viewer()
-                    vault.save(value, viewer.id)
                     viewer
                 }) { viewer ->
+                    if (vault.userId() > 0 && vault.userId() != viewer.id) {
+                        field.text.clear()
+                        status.text = "This token belongs to a different account. Disconnect the previous account before switching."
+                        return@task
+                    }
+                    runCatching { vault.save(value, viewer.id) }.onFailure {
+                        status.text = "Unable to securely save account."
+                        return@task
+                    }
                     field.text.clear()
                     render()
                     status.text = "Connected as " + viewer.name
@@ -76,6 +92,37 @@ class AccountActivity : Activity() {
             })
         } else {
             root.addView(label("Connected account ID: " + vault.userId()))
+            root.addView(button("Reauthorize connected account") {
+                val field = EditText(this).apply {
+                    hint = "New AniList access token"
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    setSingleLine()
+                    isSaveEnabled = false
+                }
+                android.app.AlertDialog.Builder(this).setTitle("Renew AniList authorization")
+                    .setMessage("Open AniList authorization, approve access and paste the new token. Your queue and settings are retained for the same account.")
+                    .setNeutralButton("Open AniList") { _, _ ->
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://anilist.co/api/v2/oauth/authorize?client_id=48788&response_type=token"))) }
+                            .onFailure { status.text = "Unable to open browser." }
+                    }
+                    .setView(field)
+                    .setPositiveButton("Verify and save") { _, _ ->
+                        val value = field.text.toString().trim()
+                        field.text.clear()
+                        val session = vault.session()
+                        if (session == null || value.isBlank() || value.length > 8192 || value.any { it.isWhitespace() }) {
+                            status.text = "Enter a valid access token."
+                        } else task("Verifying renewed authorization…", {
+                            val viewer = AniListAccount(value).viewer()
+                            check(viewer.id == session.account) { "Token belongs to a different account." }
+                            viewer
+                        }) { viewer ->
+                            runCatching { vault.whileCurrent(session) { vault.save(value, viewer.id) } }
+                                .onSuccess { render(); status.text = "Authorization renewed. Pending changes retained."; ProgressSync.retry(this) }
+                                .onFailure { status.text = "Account changed or token could not be saved." }
+                        }
+                    }.setNegativeButton("Cancel", null).show()
+            })
             root.addView(label("Library synchronisation"))
             root.addView(button("Synchronise now") {
                 busy = true
