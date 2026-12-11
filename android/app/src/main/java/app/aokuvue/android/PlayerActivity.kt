@@ -333,7 +333,8 @@ class PlayerActivity : Activity() {
         val tracks = metadata[index]?.subtitles.orEmpty().mapNotNull { track ->
             SubtitleSource.mime(track.url)?.let { mime ->
                 MediaItem.SubtitleConfiguration.Builder(Uri.parse(track.url)).setMimeType(mime)
-                    .setLabel(track.label).setLanguage(track.language).build()
+                    .setLabel(track.label).setLanguage(track.language)
+                    .setSelectionFlags(if (track.defaultTrack) C.SELECTION_FLAG_DEFAULT else 0).build()
             }
         }.toMutableList()
         externalSubtitles[index]?.let { subtitle ->
