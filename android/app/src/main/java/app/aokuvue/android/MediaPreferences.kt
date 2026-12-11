@@ -2,7 +2,7 @@ package app.aokuvue.android
 
 import android.content.Context
 
-class MediaPreferences(context: Context) {
+class MediaPreferences(private val context: Context) {
     private val prefs = context.getSharedPreferences("media_settings", Context.MODE_PRIVATE)
     fun autoplay(id: Int) = prefs.getBoolean("autoplay_$id", prefs.getBoolean("default_autoplay", true))
     fun language(id: Int) = prefs.getString("language_$id", prefs.getString("default_language", "ja")) ?: "ja"
@@ -16,6 +16,7 @@ class MediaPreferences(context: Context) {
             .putInt("default_height", height).apply()
     }
     fun resetSeries(id: Int) {
+        TrackPreferences(context).clearAll(id)
         prefs.edit().remove("autoplay_" + id).remove("language_" + id).remove("height_" + id)
             .remove("skip_intro_" + id).remove("skip_outro_" + id).remove("speed_" + id)
             .remove("subtitles_" + id).remove("subtitle_language_" + id).apply()
