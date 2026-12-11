@@ -77,6 +77,17 @@ class AccountActivity : Activity() {
         } else {
             root.addView(label("Connected account ID: " + vault.userId()))
             root.addView(label("Library synchronisation"))
+            root.addView(button("Synchronise now") {
+                busy = true
+                status.text = "Sending pending changes and refreshing library…"
+                ProgressSync.syncNow(this) { result ->
+                    if (!destroyed) {
+                        busy = false
+                        render()
+                        status.text = result.fold({ "Library refreshed • " + it + " queued changes remaining" }, { it.message ?: "Synchronisation failed" })
+                    }
+                }
+            })
             root.addView(button("Refresh account profile") {
                 task("Loading profile…", { AniListAccount(token).viewer() }) { viewer ->
                     status.text = "Connected as " + viewer.name
