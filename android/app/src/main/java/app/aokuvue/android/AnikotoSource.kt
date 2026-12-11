@@ -63,7 +63,7 @@ class AnikotoSource {
             val url = payload.optString("url")
             require(EpisodeCatalog.validHttps(url)) { "Provider returned an invalid URL" }
             // Only consume explicitly supplied, validated millisecond metadata on direct media.
-            val metadata = if (ProviderPlayback.isDirect(url)) PlaybackMetadata.parse(payload) else PlaybackMetadata()
+            val metadata = if (ProviderPlayback.isDirect(url, payload.optString("mimeType"))) PlaybackMetadata.parse(payload) else PlaybackMetadata()
             return Resolved(url, metadata)
         }
         private fun clean(value: String) = value.replace(Regex("<[^>]+>"), " ")
