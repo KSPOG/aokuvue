@@ -722,6 +722,7 @@ class MainActivity : Activity() {
             startActivity(android.content.Intent(this, AccountActivity::class.java))
         })
         list.addView(button("Global playback preferences") { globalPlaybackPreferences() })
+        list.addView(button("Watch completion and seek controls") { watchPolicySettings() })
         list.addView(label("Aokuvue Android • v" + installedVersion(), color = violet))
         list.addView(Switch(this).apply {
             text = "Automatically check for updates"
@@ -806,6 +807,29 @@ class MainActivity : Activity() {
     private fun openReleaseLink(url: String) {
         runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
             .onFailure { Toast.makeText(this, "No browser available.", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun watchPolicySettings() {
+        val preferences = MediaPreferences(this)
+        val fields = column()
+        val mark = CheckBox(this).apply { text = "Automatically mark watched"; setTextColor(fg); isChecked = preferences.autoMarkWatched() }
+        val next = CheckBox(this).apply { text = "Automatically advance episodes"; setTextColor(fg); isChecked = preferences.autoNext(0) }
+        val percent = NumberPicker(this).apply { minValue = 50; maxValue = 100; value = preferences.watchPercentage(); wrapSelectorWheel = false }
+        val seek = NumberPicker(this).apply { minValue = 5; maxValue = 60; value = preferences.seekSeconds(); wrapSelectorWheel = false }
+        fields.addView(mark)
+        fields.addView(label("Mark watched at percentage (50–100%)"))
+        fields.addView(percent)
+        fields.addView(label("Threshold uses playback position, not cumulative viewing time.", 13f, muted))
+        fields.addView(next)
+        fields.addView(label("Seek backward / forward seconds"))
+        fields.addView(seek)
+        AlertDialog.Builder(this).setTitle("Watch completion and seek controls")
+            .setView(ScrollView(this).apply { addView(fields) })
+            .setPositiveButton("Save") { _, _ ->
+                percent.clearFocus()
+                seek.clearFocus()
+                preferences.setWatchPolicy(mark.isChecked, percent.value, next.isChecked, seek.value)
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun globalPlaybackPreferences() = showPlaybackPreferences(0)
