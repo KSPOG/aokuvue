@@ -7,7 +7,8 @@ import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
 
 /** Android port of the desktop provider's catalog and server discovery boundary. */
-class AnikotoSource {
+class AnikotoSource : AnimeProvider<AnikotoSource.Series, AnikotoSource.Episode, AnikotoSource.Server, AnikotoSource.Resolved> {
+    override val sourceId = "anikoto"
     data class Series(val title: String, val url: String)
     data class Episode(val number: Int, val ids: String)
     data class Server(val name: String, val language: String, val reference: String)
@@ -44,17 +45,17 @@ class AnikotoSource {
         require(root.optInt("status") == 200) { "Provider request failed" }
         return root
     }
-    fun search(title: String): List<Series> = parseSearch(request(base.resolve("filter/?keyword=" + encode(title))))
-    fun episodes(series: Series): List<Episode> {
+    override fun search(title: String): List<Series> = parseSearch(request(base.resolve("filter/?keyword=" + encode(title))))
+    override fun episodes(series: Series): List<Episode> {
         val watch = URI(series.url)
         val html = request(watch)
         val id = Regex("""id=["']watch-main["'][^>]*data-id=["'](\d+)["']""", RegexOption.IGNORE_CASE)
             .find(html)?.groupValues?.get(1) ?: error("Provider series ID unavailable")
         return parseEpisodes(result("ajax/episode/list/" + id, watch).optString("result"))
     }
-    fun servers(series: Series, episode: Episode): List<Server> =
+    override fun servers(series: Series, episode: Episode): List<Server> =
         parseServers(result("ajax/server/list?servers=" + encode(episode.ids), URI(series.url)).optString("result"))
-    fun resolve(series: Series, server: Server): Resolved {
+    override fun resolve(series: Series, server: Server): Resolved {
         val payload = result("ajax/server?get=" + encode(server.reference), URI(series.url)).getJSONObject("result")
         return parseResolved(payload)
     }
