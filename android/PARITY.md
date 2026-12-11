@@ -59,3 +59,9 @@ Compared Windows SourceRegistry, SourceSelection, EpisodeNormalizer, PlaybackLan
 - Runtime CI runs API 26, 30 and 35 independently, with distinct diagnostic artifacts and fail-fast disabled.
 - Source preference and fallback consent persistence tested using actual Android preferences. Expected 18 instrumentation tests per emulator and 77 unit tests.
 - Matrix results must pass before merge. Physical device, tablet-specific layout, signed upgrade, live provider, fractional episode, and OAuth/account reconciliation acceptance remain outstanding.
+
+## Android 0.53.0 provider connectivity and directory parity
+
+- M4: Anikoto follows up to five same-origin HTTPS redirects, with loop, origin, port and missing Location validation. Cross-domain redirects are intentionally rejected until the destination is verified. Actual live HTTP 301 destination remains unknown.
+- M8: Recover directory search, native/licensed filters, metadata merging and recreation state from closed PR #58 without reverting 0.52.0 compatibility work.
+- M9: Restore two directory unit tests and add four redirect policy tests. Keep all API 26/30/35 runtime gates unchanged. Live provider and physical-device acceptance remain outstanding.

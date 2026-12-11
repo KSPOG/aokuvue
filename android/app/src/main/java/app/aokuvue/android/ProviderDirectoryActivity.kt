@@ -19,6 +19,8 @@ class ProviderDirectoryActivity : Activity() {
     private var destroyed = false
     private var refreshing = false
     private var nativeOnly = false
+    private var licensedOnly = false
+    private var query = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,10 +43,30 @@ class ProviderDirectoryActivity : Activity() {
         root.addView(status)
         refreshButton = button("Refresh directory") { refresh() }
         root.addView(refreshButton)
+        nativeOnly = savedInstanceState?.getBoolean("nativeOnly") ?: false
+        licensedOnly = savedInstanceState?.getBoolean("licensedOnly") ?: false
+        query = savedInstanceState?.getString("query").orEmpty()
+        root.addView(EditText(this).apply {
+            hint = "Search providers"
+            setSingleLine()
+            setText(query)
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { query = s.toString(); if (::results.isInitialized) render() }
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
+            })
+        })
         root.addView(Switch(this).apply {
             text = "Native integrations only"
+            isChecked = nativeOnly
             setTextColor(Color.WHITE)
             setOnCheckedChangeListener { _, checked -> nativeOnly = checked; render() }
+        })
+        root.addView(Switch(this).apply {
+            text = "Licensed services only"
+            setTextColor(Color.WHITE)
+            isChecked = licensedOnly
+            setOnCheckedChangeListener { _, checked -> licensedOnly = checked; render() }
         })
         root.addView(label("Directory ranks are recommendations, not verified playback or reading availability.", 13f))
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -71,10 +93,10 @@ class ProviderDirectoryActivity : Activity() {
     private fun render() {
         results.removeAllViews()
         status.text = (if (snapshot.live) "Live directory" else "Bundled directory snapshot") + " • " + snapshot.entries.size + " entries"
-        val rows = directory.rank(kind, snapshot.entries).filter { !nativeOnly || it.native != null }
+        val rows = ProviderDirectory.filter(directory.rank(kind, snapshot.entries), query, nativeOnly, licensedOnly)
         if (rows.isEmpty()) results.addView(label("No matching directory entries"))
         rows.forEach { row ->
-            val access = if (row.native != null) "Native integration" else "Catalog only"
+            val access = if (row.native != null) "Native integration" else if (row.entry.licensed) "Licensed external service" else "Catalog only"
             val suffix = if (row.entry.multiSource) " • Multi-source" else ""
             val title = "#" + row.rank + " " + row.entry.name + " • " + access + suffix
             val selectedMedia = media
@@ -105,6 +127,13 @@ class ProviderDirectoryActivity : Activity() {
                 if (updated === previous) Toast.makeText(this, "Refresh unavailable; retained previous snapshot.", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("nativeOnly", nativeOnly)
+        outState.putBoolean("licensedOnly", licensedOnly)
+        outState.putString("query", query)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {

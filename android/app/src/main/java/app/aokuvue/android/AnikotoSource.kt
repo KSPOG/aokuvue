@@ -16,29 +16,38 @@ class AnikotoSource : AnimeProvider<AnikotoSource.Series, AnikotoSource.Episode,
     private val base = URI("https://anikototv.to/")
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
     private fun request(uri: URI, referer: URI = base, ajax: Boolean = false): String {
-        require(uri.scheme == "https" && uri.host == base.host && uri.userInfo == null) { "Unexpected provider host" }
-        val connection = URL(uri.toString()).openConnection() as HttpsURLConnection
-        try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 15000
-            connection.readTimeout = 20000
-            connection.setRequestProperty("User-Agent", "Aokuvue-Android/0.12.0")
-            connection.setRequestProperty("Referer", referer.toString())
-            if (ajax) connection.setRequestProperty("X-Requested-With", "XMLHttpRequest")
-            val code = connection.responseCode
-            require(code in 200..299) { "Anikoto HTTP " + code }
-            return connection.inputStream.bufferedReader().use { reader ->
-                val out = StringBuilder()
-                val buffer = CharArray(8192)
-                while (true) {
-                    val count = reader.read(buffer)
-                    if (count < 0) break
-                    require(out.length + count <= 2_000_000) { "Provider response too large" }
-                    out.append(buffer, 0, count)
+        val host = checkNotNull(base.host)
+        var current = ProviderRedirect.validate(uri, host)
+        val visited = mutableSetOf<URI>()
+        while (true) {
+            check(visited.add(current)) { "Provider redirect loop" }
+            val connection = URL(current.toString()).openConnection() as HttpsURLConnection
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 15000
+                connection.readTimeout = 20000
+                connection.setRequestProperty("User-Agent", "Aokuvue-Android/0.53.0")
+                connection.setRequestProperty("Referer", ProviderRedirect.validate(referer, host).toString())
+                if (ajax) connection.setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                val code = connection.responseCode
+                if (code in setOf(301, 302, 303, 307, 308)) {
+                    current = ProviderRedirect.next(current, code, connection.getHeaderField("Location"), host, visited)
+                    continue
                 }
-                out.toString()
-            }
-        } finally { connection.disconnect() }
+                require(code in 200..299) { "Anikoto HTTP " + code }
+                return connection.inputStream.bufferedReader().use { reader ->
+                    val out = StringBuilder()
+                    val buffer = CharArray(8192)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        require(out.length + count <= 2_000_000) { "Provider response too large" }
+                        out.append(buffer, 0, count)
+                    }
+                    out.toString()
+                }
+            } finally { connection.disconnect() }
+        }
     }
     private fun result(path: String, referer: URI): JSONObject {
         val root = JSONObject(request(base.resolve(path), referer, true))
