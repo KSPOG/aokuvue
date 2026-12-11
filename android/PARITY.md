@@ -65,3 +65,9 @@ Compared Windows SourceRegistry, SourceSelection, EpisodeNormalizer, PlaybackLan
 - M4: Anikoto follows up to five same-origin HTTPS redirects, with loop, origin, port and missing Location validation. Cross-domain redirects are intentionally rejected until the destination is verified. Actual live HTTP 301 destination remains unknown.
 - M8: Recover directory search, native/licensed filters, metadata merging and recreation state from closed PR #58 without reverting 0.52.0 compatibility work.
 - M9: Restore two directory unit tests and add four redirect policy tests. Keep all API 26/30/35 runtime gates unchanged. Live provider and physical-device acceptance remain outstanding.
+
+## Android 0.54.0 recovery and session reconciliation
+
+- M4/M8: compare replacement duration before resuming; restart for unknown duration or differences over two seconds, clamp seeks before end, and pause playback during alignment. This is a conservative heuristic, not verified content alignment. Lifecycle interruption during alignment may restart playback.
+- M7: guard queued account operations by session revision, keep explicit drain scoped to its initiating session, count pending operations atomically after import. Full cross-device conflict resolution and OAuth callback remain outstanding.
+- M9: add three timeline unit tests and one outbox instrumentation test; expect 19 instrumentation tests per emulator. Retain all compatibility gates. Live playback and physical devices remain unverified.
