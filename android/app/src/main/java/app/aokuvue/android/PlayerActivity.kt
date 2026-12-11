@@ -34,6 +34,7 @@ class PlayerActivity : Activity() {
     private var playbackSpeed = 1f
     private var resumeOnStart = true
     private var resumePosition: Long? = null
+    private var finishedEpisode: Int? = null
     private val resolver = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var resolutionGeneration = 0
     private var resolving = false
@@ -70,7 +71,7 @@ class PlayerActivity : Activity() {
         }
     }
     private fun savePosition(p: Player) {
-        if (p.playbackState != Player.STATE_READY || p.currentPosition <= 0L) return
+        if (finishedEpisode == current || p.playbackState != Player.STATE_READY || p.currentPosition <= 0L) return
         val number = episode + current
         settings.remember(media.id, number, urls[current], p.currentPosition, metadata[current] ?: PlaybackMetadata())
         History(this).record(media, number, number.toString(), "", p.currentPosition, p.duration, false)
@@ -111,6 +112,7 @@ class PlayerActivity : Activity() {
         playbackSpeed = savedInstanceState?.getFloat("speed") ?: settings.speed(media.id)
         resumeOnStart = savedInstanceState?.getBoolean("playing") ?: (intent.getBooleanExtra("resumeNow", false) || settings.autoplay(media.id))
         resumePosition = savedInstanceState?.getLong("position")
+        finishedEpisode = savedInstanceState?.getInt("finishedEpisode", -1)?.takeIf { it >= 0 }
         fullscreen = savedInstanceState?.getBoolean("fullscreen") ?: false
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
@@ -155,6 +157,20 @@ class PlayerActivity : Activity() {
             }.setNegativeButton("Cancel", null).show()
     }
 
+    private fun advanceManually() {
+        val p = player ?: return
+        if (resolving) return
+        if (current + 1 < urls.size) {
+            finishedEpisode = null
+            p.seekTo(current + 1, 0L)
+            p.play()
+        } else if ((media.count <= 0 || episode + current < media.count) && resolveProvider(p, true)) {
+            // Provider resolves the explicitly requested episode.
+        } else {
+            Toast.makeText(this, "No next episode available.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showOptions() {
         val actions = mutableListOf<Pair<String, () -> Unit>>(
             "Audio tracks" to { chooseTrack(C.TRACK_TYPE_AUDIO) },
@@ -166,6 +182,7 @@ class PlayerActivity : Activity() {
             "Skip intro" to { skipMarker(true) },
             "Skip outro" to { skipMarker(false) },
             "Add external subtitle" to { addSubtitle(); Unit },
+            "Next episode" to { advanceManually() },
             "Playback diagnostics" to { showDiagnostics() }
         )
         if (intent.getBooleanExtra("anikoto", false)) actions.add(0, "Provider Sub/Dub" to { chooseProviderLanguage() })
@@ -247,16 +264,25 @@ class PlayerActivity : Activity() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val previous = current
                 current = p.currentMediaItemIndex.coerceIn(0, urls.lastIndex)
+                if (current != previous) finishedEpisode = null
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && current != previous) {
                     completed(previous)
                     if (!settings.autoNext(media.id)) p.pause()
                 }
                 updateStatus()
             }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && !settings.autoNext(media.id)) {
+                    completed(current)
+                    finishedEpisode = current
+                }
+                if (playWhenReady && finishedEpisode == current) finishedEpisode = null
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY && !resolving) updateStatus()
                 if (state == Player.STATE_ENDED) {
                     completed(current)
+                    finishedEpisode = current
                     val number = episode + current
                     if (settings.autoNext(media.id) && (media.count <= 0 || number < media.count) && advancedEpisodes.add(number)) resolveProvider(p, true)
                 }
@@ -288,7 +314,7 @@ class PlayerActivity : Activity() {
             }
         })
         p.prepare()
-        p.playWhenReady = resumeOnStart
+        p.playWhenReady = resumeOnStart && finishedEpisode != current
         checkpoint.postDelayed(saveTask, 15000)
         checkpoint.postDelayed(skipTask, 250)
     }
@@ -518,7 +544,6 @@ class PlayerActivity : Activity() {
         val resume = if (next) 0L else p.currentPosition.coerceAtLeast(0L)
         if (!next && !recoveryAttempts.claim(number)) return false
         if (!next) recoveryInFlight = number
-        val playing = p.playWhenReady
         val excluded = if (next) emptySet() else attemptedStreams[index].orEmpty() + urls[index]
         val token = ++resolutionGeneration
         resolving = true
@@ -551,7 +576,7 @@ class PlayerActivity : Activity() {
                         settings.remember(media.id, number, url, resume, resolved.metadata)
                     }
                     p.prepare()
-                    p.playWhenReady = if (next) true else playing
+                    if (next) { finishedEpisode = null; p.play() }
                 }.onFailure { status.text = it.message ?: "Provider unavailable" }
             }
         }
@@ -575,8 +600,7 @@ class PlayerActivity : Activity() {
         if (!markedEpisodes.add(number)) return
         val library = Library(this)
         val prior = library.get(media.id)?.progress ?: 0
-        if (prior >= number) return
-        library.save(media, number)
+        if (prior < number) library.save(media, number)
         ProgressSync.completed(this, media, number)
     }
 
@@ -636,6 +660,7 @@ class PlayerActivity : Activity() {
         outState.putBoolean("playing", player?.playWhenReady ?: resumeOnStart)
         outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
         outState.putInt("current", current)
+        outState.putInt("finishedEpisode", finishedEpisode ?: -1)
         outState.putStringArrayList("resolvedUrls", ArrayList(urls))
         outState.putString("fallbackMetadata", org.json.JSONArray().apply {
             urls.indices.forEach { index ->
@@ -659,8 +684,8 @@ class PlayerActivity : Activity() {
         if (resolving) advancedEpisodes.remove(episode + current)
         resolving = false
         player?.let {
-            resumeOnStart = it.playWhenReady
-            resumePosition = if (it.playbackState == Player.STATE_ENDED) 0L else it.currentPosition.coerceAtLeast(0L)
+            resumeOnStart = it.playWhenReady && finishedEpisode != current
+            resumePosition = if (finishedEpisode == current || it.playbackState == Player.STATE_ENDED) 0L else it.currentPosition.coerceAtLeast(0L)
             savePosition(it)
             playerView.player = null
             it.release()
