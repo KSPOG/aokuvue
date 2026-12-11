@@ -53,3 +53,9 @@ Compared Windows SourceRegistry, SourceSelection, EpisodeNormalizer, PlaybackLan
 - Catalog playlists and fallback require supported direct media and compatible known audio. Unknown audio requires manual selection.
 - Four offline regressions added. Desktop encrypted embedded-player resolver is not ported. No new native source or live playback verification is claimed.
 - Desktop saved video/subtitle index parity, full provider directory destination parity, account registration and physical-device acceptance remain outstanding.
+
+## Android 0.52.0 compatibility gates
+
+- Runtime CI runs API 26, 30 and 35 independently, with distinct diagnostic artifacts and fail-fast disabled.
+- Source preference and fallback consent persistence tested using actual Android preferences. Expected 18 instrumentation tests per emulator and 77 unit tests.
+- Matrix results must pass before merge. Physical device, tablet-specific layout, signed upgrade, live provider, fractional episode, and OAuth/account reconciliation acceptance remain outstanding.
