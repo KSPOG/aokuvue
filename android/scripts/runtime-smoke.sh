@@ -6,7 +6,14 @@ mkdir -p "$OUT"
 trap 'adb logcat -d > "$OUT/logcat.txt" || true; adb exec-out screencap -p > "$OUT/screen.png" || true' EXIT
 adb shell input keyevent 82
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-adb logcat -c
+# API 26 logd can reject buffer clearing even when the device is online.
+# Capture a device-clock boundary instead; preserve crash detection without
+# depending on destructive log clearing.
+LOG_START=$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')
+if [[ ! "$LOG_START" =~ ^[0-9]{2}-[0-9]{2}[[:space:]][0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$ ]]; then
+  echo "Unable to establish device log timestamp: $LOG_START" >&2
+  exit 1
+fi
 adb shell am start -W -n "$PACKAGE/.MainActivity" | tee "$OUT/launch.txt"
 grep -q 'Status: ok' "$OUT/launch.txt"
 adb shell pidof "$PACKAGE"
@@ -85,7 +92,7 @@ adb shell am start -W -n "$PACKAGE/.MainActivity"
 wait_for_main
 assert_label AOKUVUE
 adb shell pidof "$PACKAGE"
-adb logcat -d -s AndroidRuntime:E > "$OUT/runtime-errors.txt"
+adb logcat -d -T "$LOG_START" -s AndroidRuntime:E > "$OUT/runtime-errors.txt"
 if grep -q "Process: $PACKAGE" "$OUT/runtime-errors.txt"; then
   cat "$OUT/runtime-errors.txt"
   exit 1
