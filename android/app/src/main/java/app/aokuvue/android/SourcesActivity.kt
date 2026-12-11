@@ -22,7 +22,7 @@ class SourcesActivity : Activity() {
         media = runCatching { MediaTitle.fromSaved(org.json.JSONObject(raw)) }.getOrElse { return finish() }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(13, 11, 22))
+            setBackgroundColor(getColor(R.color.aokuvue_background))
             val padding = (16 * resources.displayMetrics.density).toInt()
             setPadding(padding, padding, padding, padding)
         }
@@ -30,6 +30,7 @@ class SourcesActivity : Activity() {
         root.addView(button("Back") { finish() })
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        ScreenInsets.attach(root)
         setContentView(root)
         refresh()
     }
@@ -44,6 +45,7 @@ class SourcesActivity : Activity() {
     private fun button(value: String, action: () -> Unit) = Button(this).apply {
         text = value
         isAllCaps = false
+        minimumHeight = (48 * resources.displayMetrics.density + 0.5f).toInt()
         setOnClickListener { action() }
     }
 
