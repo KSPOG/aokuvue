@@ -21,7 +21,10 @@ class PlaybackRuntimeTest {
     @Test fun playsLocalHls() = playFixture("hls/index.m3u8")
     @Test fun playsLocalDash() = playFixture("dash/index.mpd")
 
-    private fun playFixture(asset: String) {
+    @Test fun playsExtensionlessHls() = playFixture("hls/index.m3u8", "hls")
+    @Test fun playsExtensionlessDash() = playFixture("dash/index.mpd", "dash")
+
+    private fun playFixture(asset: String, format: String? = null) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val directory = File(context.cacheDir, "playback-" + java.util.UUID.randomUUID()).apply { mkdirs() }
@@ -36,7 +39,8 @@ class PlaybackRuntimeTest {
             }
         }
         copy(asset.substringBeforeLast('/', asset))
-        val fixture = File(directory, asset)
+        val original = File(directory, asset)
+        val fixture = if (format == null) original else File(original.parentFile, "manifest").also { check(original.renameTo(it)) }
         val ready = CountDownLatch(1)
         val ended = CountDownLatch(1)
         val failure = AtomicReference<PlaybackException?>()
@@ -57,7 +61,9 @@ class PlaybackRuntimeTest {
                         ended.countDown()
                     }
                 })
-                player.setMediaItem(MediaItem.fromUri(Uri.fromFile(fixture)))
+                player.setMediaItem(MediaItem.Builder().setUri(Uri.fromFile(fixture)).apply {
+                    StreamFormat.resolve(fixture.toURI().toString(), format)?.let { setMimeType(it) }
+                }.build())
                 player.prepare()
             }
             assertTrue("Player never became ready", ready.await(30, TimeUnit.SECONDS))
