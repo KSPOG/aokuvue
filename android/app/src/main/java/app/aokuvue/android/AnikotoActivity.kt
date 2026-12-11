@@ -76,7 +76,7 @@ class AnikotoActivity : Activity() {
         list.addView(button("Search") { searchAgain(field.text.toString().trim().ifBlank { media.title }) })
         list.addView(label("Confirm the correct series and season."))
         if (titles.isEmpty()) list.addView(label("No matching titles."))
-        titles.sortedByDescending { it.title.equals(media.title, true) }.forEach { series ->
+        ProviderTitleMatcher.rank(listOf(media.title, query) + media.aliases, titles).forEach { series ->
             list.addView(button(series.title) { ProviderPlayback(this).remember(media.id, series); episodes(series) })
         }
     }
@@ -87,7 +87,7 @@ class AnikotoActivity : Activity() {
             val filtered = ProviderSelection.episodes(items, media.count)
             list.addView(label(series.title + " • " + filtered.size + " episodes"))
             val progress = Library(this).get(media.id)?.progress ?: 0
-            filtered.firstOrNull { it.number > progress }?.let { next ->
+            EpisodeCoordinator.nextEpisode(filtered, media.count, progress)?.let { next ->
                 list.addView(button("Continue • Episode " + next.number) { servers(series, next) })
             }
             if (filtered.isEmpty()) list.addView(label("No matching numbered episodes."))
@@ -104,6 +104,11 @@ class AnikotoActivity : Activity() {
             val sorted = ProviderSelection.servers(items, preferred, preferredServer)
             list.addView(label("Episode " + episode.number + " • " + sorted.size + " servers"))
             list.addView(label("Preferred audio: " + ProviderSelection.audioLabel(preferred)))
+            if (items.any { it.language.equals(preferred, true) }) {
+                list.addView(button("Find compatible " + ProviderSelection.audioLabel(preferred) + " stream") {
+                    autoResolve(series, episode, preferred, preferredServer)
+                })
+            }
             sorted.groupBy { ProviderSelection.audioLabel(it.language) }.forEach { (audio, group) ->
                 list.addView(label(audio))
                 group.forEach { server ->
@@ -113,6 +118,32 @@ class AnikotoActivity : Activity() {
             }
         }
     }
+    private fun autoResolve(series: AnikotoSource.Series, episode: AnikotoSource.Episode, language: String, preferredServer: String) {
+        load("Finding compatible stream…", {
+            EpisodeCoordinator.resolve(source.servers(series, episode), language, preferredServer) {
+                source.resolve(series, it)
+            }
+        }, { autoResolve(series, episode, language, preferredServer) }) { selected ->
+            list.addView(button("Back to servers") { servers(series, episode) })
+            status.text = "● Anikoto • Compatible direct stream resolved"
+            list.addView(button("Play native stream • " + selected.server.name) {
+                launchStream(series, episode, selected.server, selected.resolved)
+            })
+        }
+    }
+
+    private fun launchStream(series: AnikotoSource.Series, episode: AnikotoSource.Episode, server: AnikotoSource.Server, resolved: AnikotoSource.Resolved) {
+        val url = resolved.url
+        ProviderPlayback(this).apply {
+            remember(media.id, series, server.name, server.language)
+            rememberStream(media.id, episode.number, url, resolved.metadata)
+        }
+        startActivity(Intent(this, PlayerActivity::class.java).putExtra("media", media.json().toString())
+            .putExtra("episode", episode.number).putExtra("anikoto", true).putExtra("resumeNow", true)
+            .putExtra("playbackMetadata", org.json.JSONArray().put(resolved.metadata.json()).toString())
+            .putStringArrayListExtra("urls", arrayListOf(url)))
+    }
+
     private fun resolve(series: AnikotoSource.Series, episode: AnikotoSource.Episode, server: AnikotoSource.Server) {
         load("Resolving selected server…", { source.resolve(series, server) }, { resolve(series, episode, server) }) { resolved ->
             val url = resolved.url
@@ -120,14 +151,7 @@ class AnikotoActivity : Activity() {
             if (ProviderPlayback.isDirect(url, resolved.metadata.mimeType)) {
                 status.text = "● Anikoto • Direct media URL resolved (playback not yet tested)"
                 list.addView(button("Play native stream") {
-                    ProviderPlayback(this).apply {
-                        remember(media.id, series, server.name, server.language)
-                        rememberStream(media.id, episode.number, url, resolved.metadata)
-                    }
-                    startActivity(Intent(this, PlayerActivity::class.java).putExtra("media", media.json().toString())
-                        .putExtra("episode", episode.number).putExtra("anikoto", true).putExtra("resumeNow", true)
-                        .putExtra("playbackMetadata", org.json.JSONArray().put(resolved.metadata.json()).toString())
-                        .putStringArrayListExtra("urls", arrayListOf(url)))
+                    launchStream(series, episode, server, resolved)
                 })
             } else {
                 status.text = "● Anikoto • Provider player page available"
