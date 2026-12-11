@@ -817,6 +817,7 @@ class MainActivity : Activity() {
         val mark = CheckBox(this).apply { text = "Automatically mark watched"; setTextColor(fg); isChecked = preferences.autoMarkWatched() }
         val next = CheckBox(this).apply { text = "Automatically advance episodes"; setTextColor(fg); isChecked = preferences.autoNext(0) }
         val percent = NumberPicker(this).apply { minValue = 50; maxValue = 100; value = preferences.watchPercentage(); wrapSelectorWheel = false }
+        val subtitleSize = NumberPicker(this).apply { minValue = 12; maxValue = 40; value = preferences.subtitleSize(); wrapSelectorWheel = false }
         val seek = NumberPicker(this).apply { minValue = 5; maxValue = 60; value = preferences.seekSeconds(); wrapSelectorWheel = false }
         fields.addView(mark)
         fields.addView(label("Mark watched at percentage (50–100%)"))
@@ -825,11 +826,15 @@ class MainActivity : Activity() {
         fields.addView(next)
         fields.addView(label("Seek backward / forward seconds"))
         fields.addView(seek)
+        fields.addView(label("Subtitle size (sp)"))
+        fields.addView(subtitleSize)
         AlertDialog.Builder(this).setTitle("Watch completion and seek controls")
             .setView(ScrollView(this).apply { addView(fields) })
             .setPositiveButton("Save") { _, _ ->
                 percent.clearFocus()
                 seek.clearFocus()
+                subtitleSize.clearFocus()
+                preferences.setSubtitleSize(subtitleSize.value)
                 preferences.setWatchPolicy(mark.isChecked, percent.value, next.isChecked, seek.value)
             }.setNegativeButton("Cancel", null).show()
     }
