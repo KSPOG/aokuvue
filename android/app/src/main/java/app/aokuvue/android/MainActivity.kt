@@ -423,21 +423,31 @@ class MainActivity : Activity() {
             list.addView(button("Update progress") { chooseProgress(media, entry, unit) })
         }
         list.addView(label(if (media.type == "ANIME") "Watch options" else "Read options", 20f, violet))
-        list.addView(button(if (media.type == "ANIME") "Open video source" else "Open chapter pages") { openMedia(media) })
         if (media.type == "ANIME") list.addView(button("Playback preferences") { playbackPreferences(media) })
-        if (media.type == "MANGA") list.addView(button("Browse MangaDex chapters") {
-            startActivity(android.content.Intent(this, MangaSourcesActivity::class.java).putExtra("media", media.json().toString()))
-        })
-        if (media.type == "ANIME") list.addView(button("Browse Anikoto episodes") {
-            startActivity(android.content.Intent(this, AnikotoActivity::class.java).putExtra("media", media.json().toString()))
-        })
-        if (media.type == "ANIME") list.addView(button("Browse native episodes") {
-            startActivity(android.content.Intent(this, EpisodesActivity::class.java).putExtra("media", media.json().toString()))
-        })
-        list.addView(button("Find providers and episodes") {
-            startActivity(android.content.Intent(this, SourcesActivity::class.java).putExtra("media", media.json().toString()))
-        })
-        list.addView(label("Direct HTTPS links play natively. Catalog provider pages open externally.", color = muted))
+        list.addView(label("Sources", 20f, violet))
+        val kind = if (media.type == "ANIME") SourceKind.ANIME else SourceKind.MANGA
+        val endpoint = getSharedPreferences("episode_catalogs", MODE_PRIVATE).getString("endpoint_" + media.id, null)
+        SourceDirectory().forKind(kind).forEach { source ->
+            val access = when {
+                !source.configured(endpoint) -> "Setup required"
+                source.access == SourceAccess.NATIVE -> "Native integration"
+                source.access == SourceAccess.CATALOG_ONLY -> "External provider links"
+                else -> "Manual HTTPS input"
+            }
+            list.addView(button(source.name + " • " + access) { openSource(source, media) })
+        }
+        list.addView(label("Native integrations require compatible media responses. Catalog links open externally.", color = muted))
+    }
+
+    private fun openSource(source: SourceDescriptor, media: MediaTitle) {
+        val activity = when (source.route) {
+            SourceRoute.ANIKOTO -> AnikotoActivity::class.java
+            SourceRoute.MANGADEX -> MangaSourcesActivity::class.java
+            SourceRoute.EPISODE_CATALOG -> EpisodesActivity::class.java
+            SourceRoute.LINKS -> SourcesActivity::class.java
+            SourceRoute.MANUAL -> { openMedia(media); return }
+        }
+        startActivity(android.content.Intent(this, activity).putExtra("media", media.json().toString()))
     }
 
     private fun chooseProgress(media: MediaTitle, entry: Library.Entry, unit: String) {
