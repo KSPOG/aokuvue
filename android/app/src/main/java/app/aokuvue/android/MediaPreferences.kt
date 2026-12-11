@@ -16,7 +16,15 @@ class MediaPreferences(context: Context) {
             .putInt("default_height", height).apply()
     }
     fun resetSeries(id: Int) {
-        prefs.edit().remove("autoplay_" + id).remove("language_" + id).remove("height_" + id).apply()
+        prefs.edit().remove("autoplay_" + id).remove("language_" + id).remove("height_" + id)
+            .remove("skip_intro_" + id).remove("skip_outro_" + id).remove("speed_" + id)
+            .remove("subtitles_" + id).remove("subtitle_language_" + id).apply()
+    }
+    fun hasOverrides(id: Int): Boolean = listOf("autoplay_", "language_", "height_", "skip_intro_", "skip_outro_", "speed_", "subtitles_", "subtitle_language_").any { prefs.contains(it + id) }
+    fun setAdvancedDefaults(intro: Boolean, outro: Boolean, speed: Float, subtitles: Boolean, language: String?) {
+        prefs.edit().putBoolean("default_skip_intro", intro).putBoolean("default_skip_outro", outro)
+            .putFloat("default_speed", speed.coerceIn(0.5f, 2f)).putBoolean("default_subtitles", subtitles)
+            .putString("default_subtitle_language", language.orEmpty()).apply()
     }
     fun position(id: Int, episode: Int, uri: String): Long =
         if (prefs.getString("uri_${id}_$episode", "") == uri) prefs.getLong("position_${id}_$episode", 0L) else 0L
@@ -29,17 +37,17 @@ class MediaPreferences(context: Context) {
         if (lastUri(id, episode) != uri) return PlaybackMetadata()
         return runCatching { PlaybackMetadata.parse(org.json.JSONObject(prefs.getString("metadata_" + id + "_" + episode, "{}").orEmpty())) }.getOrDefault(PlaybackMetadata())
     }
-    fun autoSkipIntro(id: Int) = prefs.getBoolean("skip_intro_" + id, false)
-    fun autoSkipOutro(id: Int) = prefs.getBoolean("skip_outro_" + id, false)
+    fun autoSkipIntro(id: Int) = prefs.getBoolean("skip_intro_" + id, prefs.getBoolean("default_skip_intro", false))
+    fun autoSkipOutro(id: Int) = prefs.getBoolean("skip_outro_" + id, prefs.getBoolean("default_skip_outro", false))
     fun setAutoSkip(id: Int, intro: Boolean, outro: Boolean) {
         prefs.edit().putBoolean("skip_intro_" + id, intro).putBoolean("skip_outro_" + id, outro).apply()
     }
-    fun speed(id: Int): Float = prefs.getFloat("speed_" + id, 1f).coerceIn(0.5f, 2f)
+    fun speed(id: Int): Float = prefs.getFloat("speed_" + id, prefs.getFloat("default_speed", 1f)).coerceIn(0.5f, 2f)
     fun setSpeed(id: Int, speed: Float) { prefs.edit().putFloat("speed_" + id, speed.coerceIn(0.5f, 2f)).apply() }
-    fun subtitles(id: Int): Boolean = prefs.getBoolean("subtitles_" + id, true)
-    fun subtitleLanguage(id: Int): String? = prefs.getString("subtitle_language_" + id, null)
+    fun subtitles(id: Int): Boolean = prefs.getBoolean("subtitles_" + id, prefs.getBoolean("default_subtitles", true))
+    fun subtitleLanguage(id: Int): String? = prefs.getString("subtitle_language_" + id, prefs.getString("default_subtitle_language", "")).orEmpty().ifBlank { null }
     fun setSubtitles(id: Int, enabled: Boolean, language: String?) {
-        prefs.edit().putBoolean("subtitles_" + id, enabled).putString("subtitle_language_" + id, language).apply()
+        prefs.edit().putBoolean("subtitles_" + id, enabled).putString("subtitle_language_" + id, language.orEmpty()).apply()
     }
     fun lastEpisode(id: Int) = prefs.getInt("last_episode_$id", 1)
     fun lastUri(id: Int, episode: Int) = prefs.getString("uri_${id}_$episode", "") ?: ""
