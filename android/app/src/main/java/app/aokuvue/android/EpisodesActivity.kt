@@ -95,8 +95,8 @@ class EpisodesActivity : Activity() {
     private fun choose(episodes: List<EpisodeCatalog.Episode>, episode: EpisodeCatalog.Episode) {
         val settings = MediaPreferences(this)
         val preferred = preferences.getString("server_" + media.id, "").orEmpty()
-        val variants = EpisodeCatalog.ordered(episode.variants, settings.language(media.id), settings.height(media.id), preferred)
-        if (variants.isEmpty()) return
+        val variants = EpisodeCatalog.ordered(episode.variants.filter { ProviderPlayback.isDirect(it.url, it.metadata.mimeType) }, settings.language(media.id), settings.height(media.id), preferred)
+        if (variants.isEmpty()) { status.text = "No supported direct media for this episode."; return }
         val labels = variants.map {
             it.server + " • " + it.language + " • " + if (it.height > 0) it.height.toString() + "p" else "Auto"
         }.toTypedArray()
@@ -109,7 +109,7 @@ class EpisodesActivity : Activity() {
                     var next = episode.number + 1
                     while (sequence.size < 100) {
                         val found = episodes.firstOrNull { it.number == next } ?: break
-                        if (found.variants.none { it.language == first.language }) break
+                        if (found.variants.none { CompatibleFallback.sameAudio(it.language, first.language) && ProviderPlayback.isDirect(it.url, it.metadata.mimeType) }) break
                         sequence.add(found)
                         next++
                     }
