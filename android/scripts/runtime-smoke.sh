@@ -45,6 +45,53 @@ import sys, xml.etree.ElementTree as ET
 assert any(n.get("text") == sys.argv[2] for n in ET.parse(sys.argv[1]).iter("node")), "Missing label: "+sys.argv[2]
 PY
 }
+# Older Android versions may append the checked state to Switch accessibility
+# text. Search the real settings scroll container, not fixed screen coordinates.
+find_settings_label() {
+  local label="$1" direction="$2" attempt coordinates
+  for attempt in $(seq 1 7); do
+    dump_ui
+    if coordinates=$(python3 - "$OUT/ui.xml" "$label" <<'PYSET'
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.get("package") != "app.aokuvue.android":
+        continue
+    text = node.get("text", "")
+    switch = node.get("class") == "android.widget.Switch"
+    if text == sys.argv[2] or (switch and text in (sys.argv[2] + " ON", sys.argv[2] + " OFF", sys.argv[2] + " On", sys.argv[2] + " Off")):
+        x1,y1,x2,y2 = map(int,re.findall(r"\d+",node.get("bounds","")))
+        if x2 > x1 and y2 > y1:
+            print((x1+x2)//2,(y1+y2)//2)
+            sys.exit(0)
+sys.exit(1)
+PYSET
+    ); then
+      SETTINGS_COORDINATES="$coordinates"
+      return 0
+    fi
+    if [ "$attempt" -eq 7 ]; then break; fi
+    coordinates=$(python3 - "$OUT/ui.xml" "$direction" <<'PYSCROLL'
+import re, sys, xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).iter("node"):
+    if node.get("package") == "app.aokuvue.android" and node.get("scrollable") == "true":
+        x1,y1,x2,y2 = map(int,re.findall(r"\d+",node.get("bounds","")))
+        x = (x1+x2)//2
+        upper = y1+(y2-y1)//4
+        lower = y2-(y2-y1)//4
+        if lower > upper:
+            start,end = (lower,upper) if sys.argv[2] == "down" else (upper,lower)
+            print(x,start,x,end)
+            sys.exit(0)
+sys.exit("Settings scroll container unavailable")
+PYSCROLL
+    )
+    local x1 y1 x2 y2
+    read -r x1 y1 x2 y2 <<< "$coordinates"
+    adb shell input swipe "$x1" "$y1" "$x2" "$y2" 350
+  done
+  echo "Missing settings label after bounded scrolling: $label" >&2
+  return 1
+}
 # Emulator launcher can show an unrelated ANR dialog during boot.
 # Dismiss only an explicitly identified Pixel Launcher ANR, never an app ANR.
 wait_for_main() {
@@ -80,10 +127,12 @@ adb shell input keyevent 4
 tap_label Library
 assert_label "Your library"
 tap_label Settings
-assert_label "Check for updates"
-assert_label "Automatically check for updates"
-assert_label "Global playback preferences"
-tap_label "Global playback preferences"
+find_settings_label "Global playback preferences" down
+find_settings_label "Automatically check for updates" down
+find_settings_label "Check for updates" down
+find_settings_label "Global playback preferences" up
+read -r settings_x settings_y <<< "$SETTINGS_COORDINATES"
+adb shell input tap "$settings_x" "$settings_y"
 assert_label "Global playback preferences"
 adb shell input keyevent 4
 tap_label Anime
