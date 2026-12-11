@@ -106,5 +106,16 @@ class SyncQueue(context: Context) {
         prefs.all.keys.filter { it.startsWith("progress_" + account + "_") || it.startsWith("status_" + account + "_") || it.startsWith("manual_" + account + "_") || it.startsWith("delete_" + account + "_") || it.startsWith("deleted_" + account + "_") }.forEach { editor.remove(it) }
         editor.commit()
     }
+    data class Snapshot(
+        val statuses: Map<Int, ListStatus>,
+        val exactProgress: Map<Int, Int>,
+        val hiddenIds: Set<Int>,
+        val automaticProgress: Map<Int, Int>
+    )
+    fun snapshot(account: Int): Snapshot = synchronized(lock) {
+        Snapshot(statuses(account).associate { it.mediaId to it.status },
+            manualEntries(account).associate { it.mediaId to it.progress },
+            hiddenIds(account), entries(account).associate { it.mediaId to it.progress })
+    }
     companion object { private val lock = Any() }
 }

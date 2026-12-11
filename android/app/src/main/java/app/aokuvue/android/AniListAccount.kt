@@ -39,7 +39,7 @@ class AniListAccount(private val token: String) {
                 MediaListCollection(userId: @user, type: @type, chunk: @chunk, perChunk: 100) {
                     hasNextChunk
                     lists { entries { progress status media {
-                        id type isAdult title { english romaji native } coverImage { large }
+                        id type isAdult title { english romaji native } synonyms coverImage { large }
                         description(asHtml: false) format status episodes chapters averageScore
                     } } }
                 }
@@ -132,6 +132,7 @@ class AniListAccount(private val token: String) {
                 SaveMediaListEntry(mediaId: @media, progress: @progress, status: CURRENT) { id progress }
             }
         """
-        execute(mutation.trimIndent(), vars)
+        val confirmed = execute(mutation.trimIndent(), vars).getJSONObject("SaveMediaListEntry").getInt("progress")
+        check(confirmed >= progress) { "AniList did not confirm progress" }
     }
 }

@@ -13,12 +13,10 @@ object ProgressSync {
         val vault = AccountToken(app)
         if (!vault.autoSync() || vault.userId() <= 0) return
         val account = vault.userId()
-        worker.execute {
-            if (!vault.autoSync() || vault.userId() != account) return@execute
-            runCatching { SyncQueue(app).enqueue(account, media.id, progress) }
-                .onSuccess { drain(app) }
-                .onFailure { notifyFailure(app, "Could not queue AniList progress. Local library retained.") }
-        }
+        // Persist before returning so process death cannot lose an accepted completion.
+        runCatching { SyncQueue(app).enqueue(account, media.id, progress) }
+            .onSuccess { worker.execute { drain(app) } }
+            .onFailure { notifyFailure(app, "Could not queue AniList progress. Local library retained.") }
     }
     fun deleteTitle(context: Context, mediaId: Int) {
         val app = context.applicationContext
@@ -50,7 +48,8 @@ object ProgressSync {
         val app = context.applicationContext
         val vault = AccountToken(app)
         val account = vault.userId()
-        if (upload && account > 0) {
+        if (upload) {
+            check(account > 0 && vault.read() != null) { "Connect AniList first" }
             SyncQueue(app).enqueueStatus(account, media.id, status)
         }
         Library(app).setStatus(media, status)
@@ -63,6 +62,25 @@ object ProgressSync {
             try { drain(app); pull(app, false) } finally { scheduled.set(false) }
         }
     }
+    fun syncNow(context: Context, callback: (Result<Int>) -> Unit) {
+        val app = context.applicationContext
+        worker.execute {
+            val result = runCatching {
+                val vault = AccountToken(app)
+                val account = vault.userId()
+                check(account > 0 && vault.read() != null) { "Connect AniList first." }
+                drain(app)
+                check(vault.userId() == account) { "Account changed" }
+                val remaining = SyncQueue(app).snapshot(account)
+                val pending = remaining.statuses.size + remaining.exactProgress.size +
+                    SyncQueue(app).deletions(account).size + remaining.automaticProgress.size
+                pull(app, true) ?: error("Account unavailable")
+                pending
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { callback(result) }
+        }
+    }
+
     fun refreshLibrary(context: Context, callback: (Result<Int>) -> Unit) {
         val app = context.applicationContext
         worker.execute {
@@ -81,7 +99,8 @@ object ProgressSync {
             check(api.viewer().id == account) { "Account changed" }
             val remote = api.collection(account, "ANIME") + api.collection(account, "MANGA")
             check(vault.userId() == account && vault.read() == token && (force || vault.autoImport())) { "Account or sync setting changed" }
-            val count = Library(app).mergeRemote(remote, SyncQueue(app).statuses(account).associate { it.mediaId to it.status }, SyncQueue(app).manualEntries(account).associate { it.mediaId to it.progress }, SyncQueue(app).hiddenIds(account))
+            val pending = SyncQueue(app).snapshot(account)
+            val count = Library(app).mergeRemote(remote, pending.statuses, pending.exactProgress, pending.hiddenIds, pending.automaticProgress)
             vault.markImport(System.currentTimeMillis())
             count
         }
