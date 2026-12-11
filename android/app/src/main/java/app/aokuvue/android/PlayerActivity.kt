@@ -35,6 +35,8 @@ class PlayerActivity : Activity() {
     private var resumeOnStart = true
     private var resumePosition: Long? = null
     private var finishedEpisode: Int? = null
+    private var sourceAudio = ""
+    private var playbackSource = ""
     private val resolver = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var resolutionGeneration = 0
     private var resolving = false
@@ -109,6 +111,13 @@ class PlayerActivity : Activity() {
         val metadataArray = runCatching { org.json.JSONArray(savedInstanceState?.getString("playbackMetadata") ?: intent.getStringExtra("playbackMetadata") ?: "[]") }.getOrElse { org.json.JSONArray() }
         for (i in 0 until minOf(metadataArray.length(), urls.size)) metadataArray.optJSONObject(i)?.let { metadata[i] = PlaybackMetadata.parse(it) }
         settings = MediaPreferences(this)
+        sourceAudio = savedInstanceState?.getString("sourceAudio") ?: intent.getStringExtra("sourceAudio").orEmpty()
+        playbackSource = savedInstanceState?.getString("playbackSource") ?: when {
+            intent.getBooleanExtra("anikoto", false) -> "anikoto"
+            intent.getBooleanExtra("catalogPlayback", false) -> "episode_catalog"
+            else -> ""
+        }
+        if (sourceAudio.isBlank() && playbackSource == "anikoto") sourceAudio = ProviderPlayback(this).match(media.id)?.language.orEmpty()
         playbackSpeed = savedInstanceState?.getFloat("speed") ?: settings.speed(media.id)
         resumeOnStart = savedInstanceState?.getBoolean("playing") ?: (intent.getBooleanExtra("resumeNow", false) || settings.autoplay(media.id))
         resumePosition = savedInstanceState?.getLong("position")
@@ -185,7 +194,7 @@ class PlayerActivity : Activity() {
             "Next episode" to { advanceManually() },
             "Playback diagnostics" to { showDiagnostics() }
         )
-        if (intent.getBooleanExtra("anikoto", false)) actions.add(0, "Provider Sub/Dub" to { chooseProviderLanguage() })
+        if (playbackSource == "anikoto") actions.add(0, "Provider Sub/Dub" to { chooseProviderLanguage() })
         AlertDialog.Builder(this).setTitle("Playback options")
             .setItems(actions.map { it.first }.toTypedArray()) { _, index -> actions[index].second() }
             .setNegativeButton("Close", null).show()
@@ -376,6 +385,7 @@ class PlayerActivity : Activity() {
                             val position = p.currentPosition.coerceAtLeast(0L)
                             val playing = p.playWhenReady
                             provider.remember(media.id, match.series, match.server, language)
+                            sourceAudio = language
                             provider.rememberStream(media.id, number, url, resolved.metadata)
                             val audio = if (language == "dub") "en" else "ja"
                             settings.set(media.id, settings.autoplay(media.id), audio, settings.height(media.id))
@@ -536,9 +546,19 @@ class PlayerActivity : Activity() {
     }
 
     private fun resolveProvider(p: ExoPlayer, next: Boolean): Boolean {
-        if (!intent.getBooleanExtra("anikoto", false) || resolving) return false
+        if (playbackSource.isBlank() || resolving) return false
         val provider = ProviderPlayback(this)
-        val match = provider.match(media.id) ?: return false
+        val match = provider.match(media.id)
+        val endpoint = getSharedPreferences("episode_catalogs", MODE_PRIVATE).getString("endpoint_" + media.id, "").orEmpty()
+        val cross = SourcePreferences(this).crossProviderFallback(media.id)
+        val audio = CompatibleFallback.audio(sourceAudio)
+        val canAnime = match != null && (playbackSource == "anikoto" || (cross && audio != null))
+        val canCatalog = EpisodeCatalog.validHttps(endpoint) && audio != null &&
+            (playbackSource == "episode_catalog" || cross)
+        if (!canAnime && !canCatalog) return false
+        val originalSource = playbackSource
+        val height = settings.height(media.id)
+        val preferredServer = getSharedPreferences("episode_catalogs", MODE_PRIVATE).getString("server_" + media.id, "").orEmpty()
         val index = current
         val number = episode + index + (if (next) 1 else 0)
         val resume = if (next) 0L else p.currentPosition.coerceAtLeast(0L)
@@ -549,7 +569,27 @@ class PlayerActivity : Activity() {
         resolving = true
         status.text = if (next) "Loading next episode…" else "Refreshing stream…"
         resolver.execute {
-            val result = runCatching { provider.resolve(match, number, excluded) }
+            val result = runCatching {
+                val order = listOf(originalSource, if (originalSource == "anikoto") "episode_catalog" else "anikoto")
+                var selected: CompatibleFallback.Stream? = null
+                for (candidate in order) {
+                    if (candidate == "anikoto" && canAnime) {
+                        val confirmed = checkNotNull(match)
+                        val language = audio ?: confirmed.language
+                        if (language.isBlank()) continue
+                        val resolved = runCatching { provider.resolve(confirmed.copy(language = language), number, excluded) }.getOrNull()
+                        if (resolved != null) selected = CompatibleFallback.Stream(resolved.url, resolved.metadata, candidate)
+                    } else if (candidate == "episode_catalog" && canCatalog) {
+                        val variant = runCatching {
+                            CompatibleFallback.selectCatalog(ProviderExecution().catalog.load(endpoint, media), number,
+                                sourceAudio, height, preferredServer, excluded)
+                        }.getOrNull()
+                        if (variant != null) selected = CompatibleFallback.Stream(variant.url, variant.metadata, candidate)
+                    }
+                    if (selected != null) break
+                }
+                selected ?: error("No compatible stream available. Check the configured sources.")
+            }
             runOnUiThread {
                 if (token != resolutionGeneration || player !== p) return@runOnUiThread
                 resolving = false
@@ -557,7 +597,21 @@ class PlayerActivity : Activity() {
                 if (current != index) return@runOnUiThread
                 result.onSuccess { resolved ->
                     val url = resolved.url
-                    provider.rememberStream(media.id, number, url, resolved.metadata)
+                    if (resolved.source == "anikoto") provider.rememberStream(media.id, number, url, resolved.metadata)
+                    if (resolved.source != playbackSource) {
+                        playbackSource = resolved.source
+                        // Future playlist entries belong to the previous provider.
+                        if (index + 1 < urls.size) {
+                            p.removeMediaItems(index + 1, urls.size)
+                            urls = urls.take(index + 1)
+                            metadata.keys.retainAll(0..index)
+                            fallbackUrls.keys.retainAll(0..index)
+                            fallbackMetadata.keys.retainAll(0..index)
+                            externalSubtitles.keys.retainAll(0..index)
+                        }
+                        fallbackUrls.remove(index)
+                        fallbackMetadata.remove(index)
+                    }
                     if (!next) {
                         metadata.remove(index)
                         externalSubtitles.remove(index)
@@ -661,6 +715,8 @@ class PlayerActivity : Activity() {
         outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
         outState.putInt("current", current)
         outState.putInt("finishedEpisode", finishedEpisode ?: -1)
+        outState.putString("sourceAudio", sourceAudio)
+        outState.putString("playbackSource", playbackSource)
         outState.putStringArrayList("resolvedUrls", ArrayList(urls))
         outState.putString("fallbackMetadata", org.json.JSONArray().apply {
             urls.indices.forEach { index ->
