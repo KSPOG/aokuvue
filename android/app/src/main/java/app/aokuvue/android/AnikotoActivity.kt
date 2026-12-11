@@ -101,13 +101,13 @@ class AnikotoActivity : Activity() {
         load("Loading servers…", { source.servers(series, episode) }, { servers(series, episode) }) { items ->
             list.addView(button("Back to episodes") { episodes(series) })
             if (items.isEmpty()) list.addView(label("No servers listed."))
-            val preferred = if (MediaPreferences(this).language(media.id) == "en") "dub" else "sub"
+            val preferred = CompatibleFallback.audio(MediaPreferences(this).language(media.id)) ?: "sub"
             val saved = ProviderPlayback(this).match(media.id)
             val preferredServer = saved?.server.orEmpty()
             val sorted = ProviderSelection.servers(items, preferred, preferredServer)
             list.addView(label("Episode " + episode.number + " • " + sorted.size + " servers"))
             list.addView(label("Preferred audio: " + ProviderSelection.audioLabel(preferred)))
-            if (items.any { it.language.equals(preferred, true) }) {
+            if (items.any { ProviderSelection.matchesAudio(it.language, preferred) }) {
                 list.addView(button("Find compatible " + ProviderSelection.audioLabel(preferred) + " stream") {
                     autoResolve(series, episode, preferred, preferredServer)
                 })
