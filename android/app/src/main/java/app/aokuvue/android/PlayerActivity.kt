@@ -271,8 +271,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildItem(index: Int, url: String): MediaItem = MediaItem.Builder().setUri(url).apply {
-        if (Uri.parse(url).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
-        if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
+        StreamFormat.resolve(url, metadata[index]?.mimeType)?.let { setMimeType(it) }
         val tracks = metadata[index]?.subtitles.orEmpty().mapNotNull { track ->
             SubtitleSource.mime(track.url)?.let { mime ->
                 MediaItem.SubtitleConfiguration.Builder(Uri.parse(track.url)).setMimeType(mime)
