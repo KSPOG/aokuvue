@@ -132,6 +132,59 @@ class PlayerActivityRuntimeTest {
         }
     }
 
+    @Test fun disabledAutoNextPausesAndAllowsManualAdvance() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val directory = File(context.cacheDir, "player-runtime/pause-next").apply { mkdirs() }
+        val first = File(directory, "first.mp4")
+        val second = File(directory, "second.mp4")
+        instrumentation.context.assets.open("runtime-fixture.mp4").use { input -> first.outputStream().use { input.copyTo(it) } }
+        first.copyTo(second, overwrite = true)
+        val id = Int.MAX_VALUE - 282
+        val media = MediaTitle(id, "Pause next fixture", "ANIME", "", "", "", "", 2, 0)
+        val preferences = context.getSharedPreferences("media_settings", android.content.Context.MODE_PRIVATE)
+        val old = preferences.all["auto_next_episode"] as? Boolean
+        val oldMark = preferences.all["auto_mark_watched"] as? Boolean
+        preferences.edit().putBoolean("auto_next_episode", false).putBoolean("auto_mark_watched", true).commit()
+        val settings = MediaPreferences(context)
+        settings.set(id, true, "ja", 0)
+        val intent = Intent(context, PlayerActivity::class.java)
+            .putExtra("media", media.json().toString()).putExtra("episode", 1)
+            .putStringArrayListExtra("urls", arrayListOf(Uri.fromFile(first).toString(), Uri.fromFile(second).toString()))
+        try {
+            ActivityScenario.launch<PlayerActivity>(intent).use { scenario ->
+                fun await(message: String, condition: (Player) -> Boolean) {
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 30000
+                    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                        var passed = false
+                        scenario.onActivity { activity ->
+                            passed = findPlayer(activity.window.decorView)?.player?.let(condition) == true
+                        }
+                        if (passed) return
+                        Thread.sleep(100)
+                    }
+                    fail(message)
+                }
+                await("Episode one did not pause after completion") { !it.playWhenReady && Library(context).get(id)?.progress == 1 }
+                scenario.onActivity { activity ->
+                    val player = checkNotNull(findPlayer(activity.window.decorView)?.player)
+                    assertEquals(0, player.currentMediaItemIndex)
+                    player.seekTo(1, 0L)
+                    player.play()
+                }
+                await("Second episode did not play") { it.currentMediaItemIndex == 1 && it.playbackState == Player.STATE_ENDED }
+                assertEquals(2, Library(context).get(id)?.progress)
+            }
+        } finally {
+            preferences.edit().apply {
+                if (old == null) remove("auto_next_episode") else putBoolean("auto_next_episode", old)
+                if (oldMark == null) remove("auto_mark_watched") else putBoolean("auto_mark_watched", oldMark)
+            }.commit()
+            Library(context).remove(id)
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun fallbackPlaybackAndLifecycle() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
