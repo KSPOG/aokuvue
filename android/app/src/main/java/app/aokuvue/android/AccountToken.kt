@@ -49,7 +49,7 @@ class AccountToken(context: Context) {
     fun setAutoImport(value: Boolean) { prefs.edit().putBoolean("autoImport", value).apply() }
     fun lastImport() = prefs.getLong("lastImport", 0L)
     fun markImport(time: Long) { prefs.edit().putLong("lastImport", time).apply() }
-    data class Session(val account: Int, val revision: String, val token: String)
+    class Session(val account: Int, val revision: String, val token: String)
     fun session(): Session? = synchronized(lock) {
         val account = userId()
         val token = read() ?: return@synchronized null
