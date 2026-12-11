@@ -62,6 +62,25 @@ object ProgressSync {
             try { drain(app); pull(app, false) } finally { scheduled.set(false) }
         }
     }
+    fun syncNow(context: Context, callback: (Result<Int>) -> Unit) {
+        val app = context.applicationContext
+        worker.execute {
+            val result = runCatching {
+                val vault = AccountToken(app)
+                val account = vault.userId()
+                check(account > 0 && vault.read() != null) { "Connect AniList first." }
+                drain(app)
+                check(vault.userId() == account) { "Account changed" }
+                val remaining = SyncQueue(app).snapshot(account)
+                val pending = remaining.statuses.size + remaining.exactProgress.size +
+                    SyncQueue(app).deletions(account).size + remaining.automaticProgress.size
+                pull(app, true) ?: error("Account unavailable")
+                pending
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { callback(result) }
+        }
+    }
+
     fun refreshLibrary(context: Context, callback: (Result<Int>) -> Unit) {
         val app = context.applicationContext
         worker.execute {
