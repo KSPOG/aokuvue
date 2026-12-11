@@ -570,30 +570,56 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun playbackPreferences(media: MediaTitle) {
+    private fun playbackPreferences(media: MediaTitle) = showPlaybackPreferences(media.id)
+
+    private fun showPlaybackPreferences(id: Int) {
         val preferences = MediaPreferences(this)
         val fields = column()
-        val auto = CheckBox(this).apply { text = "Autoplay"; isChecked = preferences.autoplay(media.id) }
-        val languages = listOf("Japanese audio (Sub preference)", "English audio (Dub preference)")
-        val language = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, languages)
-            setSelection(if (preferences.language(media.id) == "en") 1 else 0)
+        val global = id == 0
+        fun toggle(name: String, checked: Boolean) = CheckBox(this).apply {
+            text = name
+            isChecked = checked
+            setTextColor(fg)
+            fields.addView(this)
         }
-        val heights = listOf(0, 480, 720, 1080)
-        val quality = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Auto", "480p max", "720p max", "1080p max"))
-            setSelection(heights.indexOf(preferences.height(media.id)).coerceAtLeast(0))
+        fun choice(name: String, labels: List<String>, index: Int): Spinner {
+            fields.addView(label(name))
+            return Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, labels)
+                setSelection(index.coerceAtLeast(0))
+                fields.addView(this)
+            }
         }
-        fields.addView(auto)
-        fields.addView(label("Audio preference"))
-        fields.addView(language)
-        fields.addView(label("Resolution preference"))
-        fields.addView(quality)
-        AlertDialog.Builder(this).setTitle("Series playback preferences").setView(fields)
+        if (!global) fields.addView(label(if (preferences.hasOverrides(id)) "Series-specific settings" else "Inheriting global defaults", 14f, muted))
+        val auto = toggle("Autoplay", preferences.autoplay(id))
+        val language = choice("Audio preference", listOf("Japanese audio (Sub)", "English audio (Dub)"), if (preferences.language(id) == "en") 1 else 0)
+        val heights = listOf(0, 360, 480, 720, 1080, 1440, 2160)
+        val quality = choice("Maximum resolution", heights.map { if (it == 0) "Auto" else it.toString() + "p" }, heights.indexOf(preferences.height(id)))
+        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        val speed = choice("Playback speed", speeds.map { it.toString() + "x" }, speeds.indexOf(preferences.speed(id)).let { if (it < 0) 2 else it })
+        val subtitles = toggle("Enable subtitles", preferences.subtitles(id))
+        val subtitleLanguages = (listOf("", "en", "ja") + listOfNotNull(preferences.subtitleLanguage(id))).distinct()
+        val subtitleLanguage = choice("Subtitle language", subtitleLanguages.map { when (it) { "" -> "Automatic"; "en" -> "English"; "ja" -> "Japanese"; else -> it } }, subtitleLanguages.indexOf(preferences.subtitleLanguage(id).orEmpty()))
+        val intro = toggle("Automatically skip intro", preferences.autoSkipIntro(id))
+        val outro = toggle("Automatically skip outro", preferences.autoSkipOutro(id))
+        fields.addView(label("Skipping requires valid source markers. Audio and quality depend on available tracks.", 13f, muted))
+        val builder = AlertDialog.Builder(this).setTitle(if (global) "Global playback preferences" else "Series playback preferences")
+            .setView(ScrollView(this).apply { addView(fields) })
             .setPositiveButton("Save") { _, _ ->
-                preferences.set(media.id, auto.isChecked, if (language.selectedItemPosition == 1) "en" else "ja", heights[quality.selectedItemPosition])
-            }.setNeutralButton("Use defaults") { _, _ -> preferences.resetSeries(media.id) }
-            .setNegativeButton("Cancel", null).show()
+                val audio = if (language.selectedItemPosition == 1) "en" else "ja"
+                val selectedSubtitle = subtitleLanguages[subtitleLanguage.selectedItemPosition].ifBlank { null }
+                if (global) {
+                    preferences.setDefaults(auto.isChecked, audio, heights[quality.selectedItemPosition])
+                    preferences.setAdvancedDefaults(intro.isChecked, outro.isChecked, speeds[speed.selectedItemPosition], subtitles.isChecked, selectedSubtitle)
+                } else {
+                    preferences.set(id, auto.isChecked, audio, heights[quality.selectedItemPosition])
+                    preferences.setAutoSkip(id, intro.isChecked, outro.isChecked)
+                    preferences.setSpeed(id, speeds[speed.selectedItemPosition])
+                    preferences.setSubtitles(id, subtitles.isChecked, selectedSubtitle)
+                }
+            }.setNegativeButton("Cancel", null)
+        if (!global) builder.setNeutralButton("Use defaults") { _, _ -> preferences.resetSeries(id) }
+        builder.show()
     }
 
     override fun onResume() {
@@ -782,28 +808,7 @@ class MainActivity : Activity() {
             .onFailure { Toast.makeText(this, "No browser available.", Toast.LENGTH_SHORT).show() }
     }
 
-    private fun globalPlaybackPreferences() {
-        val preferences = MediaPreferences(this)
-        val fields = column()
-        val autoplay = CheckBox(this).apply { text = "Autoplay"; isChecked = preferences.autoplay(0) }
-        val language = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Japanese audio", "English audio"))
-            setSelection(if (preferences.language(0) == "en") 1 else 0)
-        }
-        val heights = listOf(0, 480, 720, 1080)
-        val quality = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Auto", "480p max", "720p max", "1080p max"))
-            setSelection(heights.indexOf(preferences.height(0)).coerceAtLeast(0))
-        }
-        fields.addView(autoplay)
-        fields.addView(label("Default audio"))
-        fields.addView(language)
-        fields.addView(label("Default resolution"))
-        fields.addView(quality)
-        AlertDialog.Builder(this).setTitle("Global playback preferences").setView(fields)
-            .setPositiveButton("Save") { _, _ -> preferences.setDefaults(autoplay.isChecked, if (language.selectedItemPosition == 1) "en" else "ja", heights[quality.selectedItemPosition]) }
-            .setNegativeButton("Cancel", null).show()
-    }
+    private fun globalPlaybackPreferences() = showPlaybackPreferences(0)
 
     override fun onBackPressed() {
         if (detail != null) showScreen(screen, search)
