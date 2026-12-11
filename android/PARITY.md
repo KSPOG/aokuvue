@@ -28,3 +28,10 @@ Scope: Windows AppConfig, source directory and Android feature inventory reviewe
 ## Acceptance checklist before stable release
 
 Test signed upgrade from prior release, navigation and rotation on phone/tablet, authorized real streams with subtitles/audio and recovery, account import and explicit progress/status/delete reconciliation, manga reader and resume, preference persistence, error handling and source status. Record device/OS and actual outcomes; do not infer physical-device success from CI.
+
+## Android 0.48.0 acceptance additions
+
+- Per-title opt-in recovery between a configured AniList-ID episode catalog and an explicitly confirmed Anikoto series. Exact episode number and known compatible Sub/Dub language required for cross-provider selection.
+- Direct HTTPS media only. Catalog variants with known resolution above the configured limit are excluded; unknown resolution uses player track constraints.
+- Two offline eligibility regression tests added. Live cross-provider switching and resumed stream timeline alignment are not verified; no embedded player resolution added.
+- Remaining release gates: native embedded-provider compatibility, live OAuth/account reconciliation, interface acceptance, physical devices, full desktop parity audit.

@@ -441,6 +441,15 @@ class MainActivity : Activity() {
                     showDetail(media)
                 }.setNegativeButton("Cancel", null).show()
         })
+        if (kind == SourceKind.ANIME) {
+            list.addView(CheckBox(this).apply {
+                text = "Allow compatible cross-provider recovery"
+                setTextColor(fg)
+                isChecked = sourcePrefs.crossProviderFallback(media.id)
+                setOnCheckedChangeListener { _, enabled -> sourcePrefs.setCrossProviderFallback(media.id, enabled) }
+            })
+            list.addView(label("Uses only a confirmed series or configured catalog with matching audio.", 13f, muted))
+        }
         preferred?.let { chosen ->
             list.addView(button("Open preferred source • " + chosen.name) { openSource(chosen, media) })
         }

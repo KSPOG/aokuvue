@@ -139,7 +139,7 @@ class AnikotoActivity : Activity() {
             rememberStream(media.id, episode.number, url, resolved.metadata)
         }
         startActivity(Intent(this, PlayerActivity::class.java).putExtra("media", media.json().toString())
-            .putExtra("episode", episode.number).putExtra("anikoto", true).putExtra("resumeNow", true)
+            .putExtra("episode", episode.number).putExtra("sourceAudio", server.language).putExtra("anikoto", true).putExtra("resumeNow", true)
             .putExtra("playbackMetadata", org.json.JSONArray().put(resolved.metadata.json()).toString())
             .putStringArrayListExtra("urls", arrayListOf(url)))
     }

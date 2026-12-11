@@ -17,6 +17,12 @@ class SourcePreferences(context: Context, private val directory: SourceDirectory
         editor.apply()
     }
 
+    fun crossProviderFallback(mediaId: Int): Boolean = prefs.getBoolean("fallback_" + mediaId, false)
+    fun setCrossProviderFallback(mediaId: Int, enabled: Boolean) {
+        require(mediaId > 0)
+        prefs.edit().putBoolean("fallback_" + mediaId, enabled).apply()
+    }
+
     companion object {
         fun eligible(directory: SourceDirectory, kind: SourceKind, endpoint: String?): List<SourceDescriptor> =
             directory.native(kind, endpoint).filter { ProviderExecution().supports(it) }
