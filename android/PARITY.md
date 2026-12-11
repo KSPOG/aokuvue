@@ -42,3 +42,7 @@ Test signed upgrade from prior release, navigation and rotation on phone/tablet,
 - Catalog density accounts for rail space and font scaling. Main title details survive recreation; scroll restoration is best effort while catalog results reload.
 - Shared system-bar and cutout padding applied to main, account, source browsers and reader. Player fullscreen behavior unchanged.
 - Three layout-policy unit tests added. Actual tablet rotation, large-font accessibility and physical-device acceptance remain unverified.
+
+## Android 0.51.0 directory comparison
+
+Compared Windows SourceRegistry, SourceDescriptor, SourceSelection, EverythingMoeProviderDirectory, EverythingMoeMangaDirectory and ProviderSite against Android directory code. Directory listings remain metadata; Windows destination links and embedded resolution are not ported. Android now preserves licensing tags, combines duplicate entry metadata, and supports searchable native/licensed filters without renumbering original ranks. Two unit tests added. This is not a complete Windows feature audit or live provider acceptance.
