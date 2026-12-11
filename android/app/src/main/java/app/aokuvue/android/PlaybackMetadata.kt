@@ -7,7 +7,8 @@ import org.json.JSONArray
 data class PlaybackMetadata(
     val subtitles: List<Subtitle> = emptyList(),
     val intro: Interval? = null,
-    val outro: Interval? = null
+    val outro: Interval? = null,
+    val mimeType: String? = null
 ) {
     data class Subtitle(val url: String, val label: String, val language: String?)
     data class Interval(val start: Long, val end: Long) {
@@ -15,6 +16,7 @@ data class PlaybackMetadata(
             if (duration > 0 && position >= start && position < end && end <= duration) end else null
     }
     fun json(): JSONObject = JSONObject().apply {
+        mimeType?.let { put("mimeType", it) }
         put("subtitles", JSONArray().apply {
             subtitles.forEach { track -> put(JSONObject().put("url", track.url).put("label", track.label).put("language", track.language)) }
         })
@@ -37,7 +39,7 @@ data class PlaybackMetadata(
                 val end = item.optLong("endMs", -1)
                 return if (start >= 0 && end > start && end <= 86_400_000L) Interval(start, end) else null
             }
-            return PlaybackMetadata(subtitles, interval("intro"), interval("outro"))
+            return PlaybackMetadata(subtitles, interval("intro"), interval("outro"), StreamFormat.normalize(root.optString("mimeType")))
         }
     }
 }
