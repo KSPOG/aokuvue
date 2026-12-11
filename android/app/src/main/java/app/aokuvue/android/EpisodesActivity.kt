@@ -120,6 +120,14 @@ class EpisodesActivity : Activity() {
                     .putExtra("media", media.json().toString()).putExtra("episode", episode.number)
                     .putStringArrayListExtra("urls", ArrayList(links))
                     .putExtra("playbackMetadata", org.json.JSONArray().apply { selectedVariants.forEach { put(it.metadata.json()) } }.toString())
+                    .putExtra("fallbackMetadata", org.json.JSONArray().apply {
+                        sequence.forEachIndexed { index, item ->
+                            put(org.json.JSONObject().apply {
+                                item.variants.filter { it.language == first.language && it.url != links[index] }
+                                    .forEach { put(it.url, it.metadata.json()) }
+                            })
+                        }
+                    }.toString())
                     .putExtra("fallbackPlan", org.json.JSONArray().apply {
                         sequence.forEachIndexed { index, item ->
                             put(org.json.JSONArray(EpisodeCatalog.ordered(item.variants.filter { it.language == first.language },
