@@ -9,7 +9,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 # API 26 logd can reject buffer clearing even when the device is online.
 # Capture a device-clock boundary instead; preserve crash detection without
 # depending on destructive log clearing.
-LOG_START=$(adb shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')
+LOG_START=$(adb shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
 if [[ ! "$LOG_START" =~ ^[0-9]{2}-[0-9]{2}[[:space:]][0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$ ]]; then
   echo "Unable to establish device log timestamp: $LOG_START" >&2
   exit 1
