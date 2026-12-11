@@ -24,7 +24,8 @@ class AnikotoActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.aokuvue_background))
-            setPadding(16, 16, 16, 16)
+            val inset = (16 * resources.displayMetrics.density + 0.5f).toInt()
+            setPadding(inset, inset, inset, inset)
         }
         root.addView(label("Anikoto • " + media.title))
         root.addView(button("Back") { finish() })
@@ -32,6 +33,7 @@ class AnikotoActivity : Activity() {
         root.addView(status)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        ScreenInsets.attach(root)
         setContentView(root)
         val match = ProviderPlayback(this).match(media.id)
         if (match != null) episodes(match.series) else search(media.title)
@@ -45,6 +47,7 @@ class AnikotoActivity : Activity() {
     private fun button(value: String, action: () -> Unit) = Button(this).apply {
         text = value
         isAllCaps = false
+        minimumHeight = (48 * resources.displayMetrics.density + 0.5f).toInt()
         setOnClickListener { action() }
     }
     private fun <T> load(message: String, work: () -> T, retry: () -> Unit, done: (T) -> Unit) {
