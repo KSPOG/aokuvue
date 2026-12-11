@@ -9,11 +9,12 @@ import javax.net.ssl.HttpsURLConnection
  * Adapter for an authorized HTTPS episode catalog. The catalog is keyed by AniList ID,
  * never by an approximate title match. No authentication or DRM bypass is performed.
  */
-class EpisodeCatalog {
+class EpisodeCatalog : ConfiguredAnimeProvider<EpisodeCatalog.Episode> {
+    override val sourceId = "episode_catalog"
     data class Variant(val url: String, val server: String, val language: String, val height: Int, val metadata: PlaybackMetadata = PlaybackMetadata())
     data class Episode(val number: Int, val variants: List<Variant>)
 
-    fun load(endpoint: String, media: MediaTitle): List<Episode> {
+    override fun load(endpoint: String, media: MediaTitle): List<Episode> {
         require(media.type == "ANIME")
         require(validHttps(endpoint)) { "Enter an HTTPS catalog endpoint" }
         val uri = Uri.parse(endpoint).buildUpon()
