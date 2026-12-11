@@ -11,7 +11,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import android.widget.*
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -71,9 +70,10 @@ class PlayerActivity : Activity() {
     private fun savePosition(p: Player) {
         if (p.playbackState != Player.STATE_READY || p.currentPosition <= 0L) return
         val number = episode + current
-        settings.remember(media.id, number, urls[current], p.currentPosition)
+        settings.remember(media.id, number, urls[current], p.currentPosition, metadata[current] ?: PlaybackMetadata())
         History(this).record(media, number, number.toString(), "", p.currentPosition, p.duration, false)
     }
+    private val fallbackMetadata = mutableMapOf<Int, Map<String, PlaybackMetadata>>()
     private val fallbackUrls = mutableMapOf<Int, ArrayDeque<String>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,6 +89,13 @@ class PlayerActivity : Activity() {
             fallbackUrls[i] = ArrayDeque((0 until row.length()).map { row.optString(it) }.filter { valid(it) }.distinct().filter { it != urls[i] })
         }
         if (savedInstanceState == null && !fallbackUrls.containsKey(0)) fallbackUrls[0] = ArrayDeque(intent.getStringArrayListExtra("fallbackUrls")?.filter { valid(it) }.orEmpty())
+        val alternateMetadata = runCatching { org.json.JSONArray(savedInstanceState?.getString("fallbackMetadata") ?: intent.getStringExtra("fallbackMetadata") ?: "[]") }.getOrElse { org.json.JSONArray() }
+        for (i in 0 until minOf(alternateMetadata.length(), urls.size)) {
+            val row = alternateMetadata.optJSONObject(i) ?: continue
+            fallbackMetadata[i] = fallbackUrls[i].orEmpty().mapNotNull { url ->
+                row.optJSONObject(url)?.let { url to PlaybackMetadata.parse(it) }
+            }.toMap()
+        }
         savedInstanceState?.getBundle("attemptedStreams")?.let { bundle ->
             bundle.keySet().forEach { key -> key.toIntOrNull()?.let { index -> attemptedStreams[index] = bundle.getStringArrayList(key).orEmpty().toMutableSet() } }
         }
@@ -251,6 +258,7 @@ class PlayerActivity : Activity() {
                     val resume = p.currentPosition.coerceAtLeast(0L)
                     urls = urls.toMutableList().apply { set(current, alternate) }
                     metadata.remove(current)
+                    fallbackMetadata[current]?.get(alternate)?.let { metadata[current] = it }
                     externalSubtitles.remove(current)
                     val item = buildItem(current, alternate)
                     p.replaceMediaItem(current, item)
@@ -271,8 +279,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun buildItem(index: Int, url: String): MediaItem = MediaItem.Builder().setUri(url).apply {
-        if (Uri.parse(url).path?.endsWith(".m3u8", true) == true) setMimeType(MimeTypes.APPLICATION_M3U8)
-        if (Uri.parse(url).path?.endsWith(".mpd", true) == true) setMimeType(MimeTypes.APPLICATION_MPD)
+        StreamFormat.resolve(url, metadata[index]?.mimeType)?.let { setMimeType(it) }
         val tracks = metadata[index]?.subtitles.orEmpty().mapNotNull { track ->
             SubtitleSource.mime(track.url)?.let { mime ->
                 MediaItem.SubtitleConfiguration.Builder(Uri.parse(track.url)).setMimeType(mime)
@@ -336,16 +343,18 @@ class PlayerActivity : Activity() {
                             metadata[index] = resolved.metadata
                             externalSubtitles.remove(index)
                             fallbackUrls.remove(index)
+                            fallbackMetadata.remove(index)
                             if (index + 1 < urls.size) {
                                 p.removeMediaItems(index + 1, urls.size)
                                 urls = urls.take(index + 1)
                                 metadata.keys.retainAll(0..index)
                                 externalSubtitles.keys.retainAll(0..index)
                                 fallbackUrls.keys.retainAll(0..index)
+                                fallbackMetadata.keys.retainAll(0..index)
                             }
                             urls = urls.toMutableList().apply { set(index, url) }
                             p.setMediaItems(urls.mapIndexed { itemIndex, video -> buildItem(itemIndex, video) }, index, position)
-                            settings.remember(media.id, number, url, position)
+                            settings.remember(media.id, number, url, position, resolved.metadata)
                             recoveryAttempts.reset(number)
                             attemptedStreams.remove(index)
                             p.prepare()
@@ -524,7 +533,7 @@ class PlayerActivity : Activity() {
                         urls = urls.toMutableList().apply { set(index, url) }
                         p.replaceMediaItem(index, item)
                         p.seekTo(index, resume)
-                        settings.remember(media.id, number, url, resume)
+                        settings.remember(media.id, number, url, resume, resolved.metadata)
                     }
                     p.prepare()
                     p.playWhenReady = if (next) true else playing
@@ -541,7 +550,7 @@ class PlayerActivity : Activity() {
 
     private fun completed(index: Int) {
         val number = episode + index
-        settings.remember(media.id, number, urls[index], 0L)
+        settings.remember(media.id, number, urls[index], 0L, metadata[index] ?: PlaybackMetadata())
         History(this).record(media, number, number.toString(), "", 0L, 0L, true)
         val library = Library(this)
         val prior = library.get(media.id)?.progress ?: 0
@@ -606,6 +615,13 @@ class PlayerActivity : Activity() {
         outState.putLong("position", player?.currentPosition ?: resumePosition ?: 0L)
         outState.putInt("current", current)
         outState.putStringArrayList("resolvedUrls", ArrayList(urls))
+        outState.putString("fallbackMetadata", org.json.JSONArray().apply {
+            urls.indices.forEach { index ->
+                put(org.json.JSONObject().apply {
+                    fallbackUrls[index].orEmpty().forEach { url -> fallbackMetadata[index]?.get(url)?.let { put(url, it.json()) } }
+                })
+            }
+        }.toString())
         outState.putString("remainingFallbacks", org.json.JSONArray().apply { urls.indices.forEach { index -> put(org.json.JSONArray(fallbackUrls[index]?.toList().orEmpty())) } }.toString())
         outState.putBundle("recoveryBudget", Bundle().apply { recoveryAttempts.snapshot().forEach { (number, count) -> putInt(number.toString(), if (number == recoveryInFlight) count - 1 else count) } })
         outState.putBundle("attemptedStreams", Bundle().apply { attemptedStreams.forEach { (index, values) -> putStringArrayList(index.toString(), ArrayList(values)) } })

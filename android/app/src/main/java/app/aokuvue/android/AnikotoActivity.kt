@@ -117,7 +117,7 @@ class AnikotoActivity : Activity() {
         load("Resolving selected server…", { source.resolve(series, server) }, { resolve(series, episode, server) }) { resolved ->
             val url = resolved.url
             list.addView(button("Back to servers") { servers(series, episode) })
-            if (ProviderPlayback.isDirect(url)) {
+            if (ProviderPlayback.isDirect(url, resolved.metadata.mimeType)) {
                 status.text = "● Anikoto • Direct media URL resolved (playback not yet tested)"
                 list.addView(button("Play native stream") {
                     ProviderPlayback(this).apply {

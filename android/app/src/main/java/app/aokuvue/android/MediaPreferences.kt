@@ -20,9 +20,14 @@ class MediaPreferences(context: Context) {
     }
     fun position(id: Int, episode: Int, uri: String): Long =
         if (prefs.getString("uri_${id}_$episode", "") == uri) prefs.getLong("position_${id}_$episode", 0L) else 0L
-    fun remember(id: Int, episode: Int, uri: String, position: Long) {
+    fun remember(id: Int, episode: Int, uri: String, position: Long, metadata: PlaybackMetadata = PlaybackMetadata()) {
         prefs.edit().putString("uri_${id}_$episode", uri).putLong("position_${id}_$episode", position.coerceAtLeast(0))
+            .putString("metadata_${id}_$episode", metadata.json().toString())
             .putInt("last_episode_$id", episode).apply()
+    }
+    fun metadata(id: Int, episode: Int, uri: String): PlaybackMetadata {
+        if (lastUri(id, episode) != uri) return PlaybackMetadata()
+        return runCatching { PlaybackMetadata.parse(org.json.JSONObject(prefs.getString("metadata_" + id + "_" + episode, "{}").orEmpty())) }.getOrDefault(PlaybackMetadata())
     }
     fun autoSkipIntro(id: Int) = prefs.getBoolean("skip_intro_" + id, false)
     fun autoSkipOutro(id: Int) = prefs.getBoolean("skip_outro_" + id, false)
