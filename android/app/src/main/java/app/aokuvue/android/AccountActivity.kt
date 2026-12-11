@@ -32,14 +32,16 @@ class AccountActivity : Activity() {
     private fun button(value: String, action: () -> Unit) = Button(this).apply {
         text = value
         isAllCaps = false
+        minimumHeight = (48 * resources.displayMetrics.density + 0.5f).toInt()
         setOnClickListener { if (!busy) action() }
     }
 
     private fun render() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(13, 11, 22))
-            setPadding(16, 16, 16, 16)
+            setBackgroundColor(getColor(R.color.aokuvue_background))
+            val inset = (16 * resources.displayMetrics.density + 0.5f).toInt()
+            setPadding(inset, inset, inset, inset)
         }
         root.addView(label("AniList account"))
         root.addView(button("Back") { finish() })
@@ -202,7 +204,7 @@ class AccountActivity : Activity() {
                     }.setNegativeButton("Cancel", null).show()
             })
         }
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply { addView(root); ScreenInsets.attach(this) })
     }
 
     private fun <T> task(message: String, work: () -> T, success: (T) -> Unit) {
