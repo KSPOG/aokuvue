@@ -135,7 +135,7 @@ class PlayerActivity : Activity() {
             accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         root.addView(status)
-        playerView = PlayerView(this).apply { useController = true }
+        playerView = PlayerView(this).apply { useController = true; subtitleView?.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, settings.subtitleSize().toFloat()) }
         root.addView(playerView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         applyFullscreen()
@@ -145,10 +145,21 @@ class PlayerActivity : Activity() {
         updateStatus()
     }
 
+    private fun chooseSubtitleSize() {
+        val picker = NumberPicker(this).apply { minValue = 12; maxValue = 40; value = settings.subtitleSize(); wrapSelectorWheel = false }
+        AlertDialog.Builder(this).setTitle("Subtitle size (sp)").setView(picker)
+            .setPositiveButton("Save") { _, _ ->
+                picker.clearFocus()
+                settings.setSubtitleSize(picker.value)
+                playerView.subtitleView?.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, settings.subtitleSize().toFloat())
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun showOptions() {
         val actions = mutableListOf<Pair<String, () -> Unit>>(
             "Audio tracks" to { chooseTrack(C.TRACK_TYPE_AUDIO) },
             "Subtitles" to { chooseTrack(C.TRACK_TYPE_TEXT) },
+            "Subtitle size" to { chooseSubtitleSize() },
             "Quality" to { chooseQuality() },
             "Playback speed" to { chooseSpeed() },
             "Automatic skipping" to { configureAutoSkip() },
@@ -220,6 +231,7 @@ class PlayerActivity : Activity() {
         val p = ExoPlayer.Builder(this).setSeekBackIncrementMs(WatchPolicy.seekInterval(settings.seekSeconds()))
             .setSeekForwardIncrementMs(WatchPolicy.seekInterval(settings.seekSeconds())).build()
         player = p
+        p.setPauseAtEndOfMediaItems(!settings.autoNext(media.id))
         playerView.player = p
         val height = settings.height(media.id)
         val params = p.trackSelectionParameters.buildUpon()

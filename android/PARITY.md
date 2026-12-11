@@ -1,4 +1,4 @@
-# Android parity acceptance ledger — 0.43.0
+# Android parity acceptance ledger — 0.44.0
 
 Scope: Windows AppConfig, source directory and Android feature inventory reviewed against main at 0.42.0. This is a scoped audit, not a claim of exhaustive parity.
 
@@ -19,9 +19,9 @@ Scope: Windows AppConfig, source directory and Android feature inventory reviewe
 
 - Windows watched threshold defaults to 85%; Android defaults to 100% to preserve existing completion behavior. Configurable 50–100%.
 - Automatic marking defaults enabled; threshold measures timeline position, not cumulative viewing time.
-- Auto-next inherits autoplay until explicitly configured. When disabled, existing playlist transition pauses at the next item; it does not prevent the playlist index changing.
+- Auto-next inherits autoplay until explicitly configured. When disabled, Media3 pause-at-end policy is enabled; exact transition and manual next behavior still need runtime verification.
 - Seek increment configurable 5–60 seconds; default 10 seconds.
-- Windows startup tab, compact cards, subtitle size still outstanding.
+- Startup tab, compact cards and subtitle size implemented in 0.44.0. Subtitle size is 12–40sp; physical-device subtitle rendering needs validation.
 - Adult content remains outside Android's current non-adult catalog scope.
 - Directory entries are metadata, not individual native adapters. No unsupported provider access-control bypass is implemented.
 
