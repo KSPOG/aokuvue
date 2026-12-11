@@ -8,7 +8,8 @@ import javax.net.ssl.HttpsURLConnection
 import java.util.Locale
 
 /** Public MangaDex API adapter. External-only chapters are never treated as image sources. */
-class MangaDex {
+class MangaDex : MangaProvider<MangaDex.Series, MangaDex.ChapterPage, MangaDex.Chapter> {
+    override val sourceId = "mangadex"
     data class Series(val id: String, val title: String, val year: String)
     data class Chapter(val id: String, val number: String, val title: String, val pages: Int)
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
@@ -30,7 +31,7 @@ class MangaDex {
             return root
         } finally { connection.disconnect() }
     }
-    fun search(title: String): List<Series> {
+    override fun search(title: String): List<Series> {
         val data = get("/manga?limit=20&title=" + encode(title) + "&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive").getJSONArray("data")
         return (0 until data.length()).mapNotNull { i ->
             val item = data.optJSONObject(i) ?: return@mapNotNull null
@@ -41,7 +42,7 @@ class MangaDex {
         }
     }
     data class ChapterPage(val chapters: List<Chapter>, val nextOffset: Int?)
-    fun chapters(id: String, offset: Int): ChapterPage {
+    override fun chapters(id: String, offset: Int): ChapterPage {
         val result = get("/manga/" + uuid(id) + "/feed?limit=100&offset=" + offset + "&translatedLanguage%5B%5D=en&order%5Bchapter%5D=asc&contentRating%5B%5D=safe&contentRating%5B%5D=suggestive")
         val data = result.getJSONArray("data")
         val chapters = (0 until data.length()).mapNotNull { i ->
@@ -54,7 +55,7 @@ class MangaDex {
         val next = offset + data.length()
         return ChapterPage(chapters, if (data.length() > 0 && next < result.optInt("total")) next else null)
     }
-    fun pages(chapter: Chapter): List<String> {
+    override fun pages(chapter: Chapter): List<String> {
         val result = get("/at-home/server/" + uuid(chapter.id))
         val base = result.getString("baseUrl").trimEnd('/')
         val uri = java.net.URI.create(base)
