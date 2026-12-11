@@ -169,7 +169,7 @@ class AccountActivity : Activity() {
                 isChecked = vault.autoSync()
                 setOnCheckedChangeListener { _, checked -> vault.setAutoSync(checked); if (checked) ProgressSync.retry(this@AccountActivity) }
             })
-            root.addView(label("Pending changes"))
+            root.addView(label("Pending changes • " + SyncQueue(this).pendingCount(vault.userId())))
             root.addView(button("Retry pending progress (" + SyncQueue(this).entries(vault.userId()).size + ")") {
                 ProgressSync.retry(this)
                 status.text = if (vault.autoSync()) "Retry requested. Reopen account settings to refresh pending count." else "Enable progress sync first."
@@ -193,7 +193,7 @@ class AccountActivity : Activity() {
             root.addView(button("Disconnect account") {
                 val queue = SyncQueue(this)
                 val id = vault.userId()
-                val pending = queue.entries(id).size + queue.manualEntries(id).size + queue.statuses(id).size + queue.deletions(id).size
+                val pending = queue.pendingCount(id)
                 android.app.AlertDialog.Builder(this).setTitle("Disconnect AniList?")
                     .setMessage("Your local library will be retained. Disconnecting removes the saved token and discards " + pending + " queued changes on this device. Already synced changes are not undone.")
                     .setPositiveButton("Disconnect") { _, _ ->
